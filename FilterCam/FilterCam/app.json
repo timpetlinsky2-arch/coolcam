@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "FilterCam",
+    "slug": "filtercam",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "filtercam",
+    "splash": {
+      "backgroundColor": "#0B0B0F"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.filtercam.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "FilterCam needs camera access to let you take filtered photos.",
+        "NSPhotoLibraryUsageDescription": "FilterCam needs photo library access to save and browse your filtered photos.",
+        "NSPhotoLibraryAddUsageDescription": "FilterCam needs permission to save photos to your library.",
+        "NSMicrophoneUsageDescription": "FilterCam does not record audio, but the camera module may request this permission.",
+        "NSLocationWhenInUseUsageDescription": "FilterCam can optionally tag photos with location if you enable it in Settings."
+      }
+    },
+    "android": {
+      "package": "com.filtercam.app",
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "FilterCam needs camera access to let you take filtered photos."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "FilterCam needs photo library access to save and browse your filtered photos.",
+          "savePhotosPermission": "FilterCam needs permission to save photos to your library.",
+          "isAccessMediaLocationEnabled": true
+        }
+      ],
+      "expo-location"
+    ]
+  }
+}
