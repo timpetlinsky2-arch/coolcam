@@ -1,11 +1,12 @@
 # SELENE-1 — a lunar found-footage horror game
 
 A mobile-friendly 3D atmospheric/cosmic horror game, presented as a degraded VHS
-recording recovered from a one-person NASA moon base.
+recording recovered from a one-person NASA base on the far side of the Moon.
 
-NASA could only afford to send one astronaut to its new lunar outpost. You've been
-alone on Selene-1 for 41 days, and the relief crew of *Artemis Relief* lands in 7 days
-with your evac pod. Keep the crops alive, collect and analyze samples, take survey
+NASA could only afford to send one astronaut to its new far side outpost. It is the
+fourteen-day lunar night: no sun, and Earth never rises here. Your only link home is
+a single relay satellite. You've been alone on Selene-1 for 41 days, and the relief
+crew of *Artemis Relief* lands in 7 days with your evac pod. Keep the crops alive, collect and analyze samples, take survey
 photos, check the security cameras and keep the station repaired.
 
 Then things start going wrong.
@@ -54,10 +55,15 @@ synthesized live with Web Audio.
 - `src/main.js`: game loop, controls, day/task logic, events, creature AI, camera feeds, photos, ending cinematic
 - `src/world.js`: procedural terrain, sky, Earth, habitat interior, exterior equipment
 - `src/creatures.js`: crawlers, watchers, the colossus, the relief lander, the astronaut avatar
-- `src/vhs.js`: low-resolution render target + VHS tape shader; photo capture
+- `src/kit.js`: modelling helpers (organic tube sweeps, noise displacement, procedural textures, static mesh batching)
+- `src/vhs.js`: low-resolution render target + VHS tape shader (including the infrared camera mode); photo capture
 - `src/audio.js`: procedural soundscape (drones, hiss, breathing, footfalls, groans, screeches)
 - `src/story.js`: all narrative text
 - `lib/three.module.min.js`: Three.js r160 (MIT, see `lib/THREE_LICENSE`)
 
 Things that only appear on photos and camera feeds live on render layer 1, which the
 player's own camera never draws.
+
+Outside, the only light comes from the stars, the base's floodlights (which run off
+the generator) and your flashlight. Security feeds are infrared and survey photos are
+long exposures, so both can see further into the dark than you can.

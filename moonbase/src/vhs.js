@@ -17,6 +17,7 @@ uniform float uFlash;    // 0..1 white flash
 uniform float uRewind;   // 0..1 rewind scroll
 uniform float uDark;     // 0..1 fade to black
 uniform float uRed;      // 0..1 red alarm tint
+uniform float uIR;       // 0..1 infrared night-vision feed
 uniform vec2 uRes;
 varying vec2 vUv;
 
@@ -70,13 +71,16 @@ void main() {
   col *= vec3(1.03, 0.99, 0.94);
   col = col * 0.9 + 0.03;
   col = mix(col, col * vec3(1.35, 0.35, 0.3) + vec3(0.06, 0.0, 0.0), uRed);
+  // infrared camera: monochrome, hot, slightly green
+  float li = pow(max(l, 0.0), 0.85) * 1.2;
+  col = mix(col, vec3(li * 0.8, li * 1.0, li * 0.84), uIR);
 
   // scanlines
   col *= 0.86 + 0.14 * sin(vUv.y * uRes.y * 3.14159);
 
   // grain
   float n = rand(vUv * uRes + fract(t * 7.13) * 100.0);
-  col += (n - 0.5) * (0.075 + uGlitch * 0.12);
+  col += (n - 0.5) * (0.075 + uGlitch * 0.12 + uIR * 0.05);
   col += inBand * n * 0.22;
 
   // drop-out speckles
@@ -109,7 +113,7 @@ export class VHS {
     this.uniforms = {
       tDiffuse: { value: this.rt.texture },
       uTime: { value: 0 }, uGlitch: { value: 0 }, uNoise: { value: 0 }, uFlash: { value: 0 },
-      uRewind: { value: 0 }, uDark: { value: 0 }, uRed: { value: 0 },
+      uRewind: { value: 0 }, uDark: { value: 0 }, uRed: { value: 0 }, uIR: { value: 0 },
       uRes: { value: new THREE.Vector2(320, 240) },
     };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms, depthTest: false, depthWrite: false });
@@ -165,7 +169,10 @@ export class PhotoCapture {
         const g = (Math.random() - 0.5) * grain;
         let rr = lut[this.buf[si]], gg = lut[this.buf[si + 1]], bb = lut[this.buf[si + 2]];
         const l = rr * 0.3 + gg * 0.59 + bb * 0.11;
-        rr = l * 0.35 + rr * 0.65; gg = l * 0.35 + gg * 0.65; bb = l * 0.35 + bb * 0.65;
+        if (opts.night) { // long exposure under starlight: cold, near-monochrome, contrasty
+          const c = Math.min(255, Math.pow(l / 255, 0.85) * 290);
+          rr = c * 0.9 + rr * 0.1; gg = c * 0.95 + gg * 0.05; bb = c * 1.05;
+        } else { rr = l * 0.35 + rr * 0.65; gg = l * 0.35 + gg * 0.65; bb = l * 0.35 + bb * 0.65; }
         img.data[di] = rr * 1.05 + 8 + g;
         img.data[di + 1] = gg + 6 + g;
         img.data[di + 2] = bb * 0.9 + 4 + g;

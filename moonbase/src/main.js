@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { VHS, PhotoCapture } from './vhs.js';
 import { AudioEngine } from './audio.js';
 import { buildWorld, terrainHeight, setLayer } from './world.js';
-import { makeCrawler, animateCrawler, makeColossus, makeShip, makeAstronaut, SHADOW_SKIN } from './creatures.js';
+import { makeCrawler, animateCrawler, makeColossus, makeShip, makeAstronaut, SHADOW_SKIN, GHOST_SKIN } from './creatures.js';
 import { DAYS, TASK_LABELS, INTRO_TEXT, ENDING_LINES, CINE_RADIO, RELIEF_DAYS, garble } from './story.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +28,7 @@ document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
-scene.fog = new THREE.Fog(0x0b0b0d, 320, 3600);
+scene.fog = new THREE.Fog(0x020203, 70, 1300); // lunar night: the dark eats everything past the floodlights
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 9500);
 camera.rotation.order = 'YXZ';
@@ -40,7 +40,11 @@ const audio = new AudioEngine();
 const W = buildWorld(scene);
 
 // flashlight
-const flash = new THREE.SpotLight(0xfff4dd, 0, 30, 0.62, 0.85, 1.4);
+const flash = new THREE.SpotLight(0xfff4dd, 0, 45, 0.6, 0.7, 1.25);
+flash.castShadow = true;
+flash.shadow.mapSize.set(512, 512);
+flash.shadow.camera.near = 0.3; flash.shadow.camera.far = 42;
+flash.shadow.bias = -0.0015; flash.shadow.normalBias = 0.03;
 flash.position.set(0.15, -0.1, 0);
 flash.target.position.set(0, -0.05, -1);
 camera.add(flash, flash.target);
@@ -83,7 +87,7 @@ const windowFace = makeCrawler(true);
 windowFace.scale.setScalar(0.56); windowFace.visible = false; scene.add(windowFace);
 
 // ghosts: layer 1 only — visible in photos and on camera feeds, never to the naked eye
-function ghost(tall, scale = 1, mat) {
+function ghost(tall, scale = 1, mat = GHOST_SKIN) {
   const o = makeCrawler(tall, mat); o.scale.setScalar(scale); setLayer(o, 1); o.visible = false; scene.add(o);
   animateCrawler(o, Math.random() * 10, false);
   return o;
@@ -94,7 +98,7 @@ const groundAt = (o, x, z) => o.position.set(x, terrainHeight(x, z), z);
 const G_CRATER = ghost(true, 2.2); groundAt(G_CRATER, 3, 114); faceTo(G_CRATER, 8, 76);
 const G_SOLAR = ghost(true, 1); groundAt(G_SOLAR, -22.6, -11.6); faceTo(G_SOLAR, -18, -6);
 const G_BEHIND = ghost(true, 0.72, SHADOW_SKIN); G_BEHIND.scale.set(1.2, 0.72, 1.2);
-const G_LINE = []; for (let i = 0; i < 7; i++) { const o = ghost(true, 1.3); groundAt(o, 95 + (i % 2) * 6, -30 + i * 12); faceTo(o, 17, -3); G_LINE.push(o); }
+const G_LINE = []; for (let i = 0; i < 7; i++) { const o = ghost(true, 1.45); groundAt(o, 52 + (i % 2) * 5, -20 + i * 7.5); faceTo(o, 17, -3); G_LINE.push(o); }
 const G_FIELD = []; for (let i = 0; i < 18; i++) {
   const o = ghost(false, 1); const d = 18 + (i * 37) % 70, a = ((i * 53) % 60 - 30) * Math.PI / 180;
   groundAt(o, 17 + Math.cos(a) * d, -3 + Math.sin(a) * d); faceTo(o, 17, -3); G_FIELD.push(o);
@@ -102,11 +106,19 @@ const G_FIELD = []; for (let i = 0; i < 18; i++) {
 const G_HAB = []; for (let i = 0; i < 4; i++) { const o = ghost(i % 2 === 0, 1); groundAt(o, 8.2 + (i % 2) * 1.5, -3 + i * 2.2); faceTo(o, 14, 9); G_HAB.push(o); }
 const G_EYE = new THREE.Group();
 {
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 12), new THREE.MeshBasicMaterial({ color: 0xd8d0b0 }));
-  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshBasicMaterial({ color: 0x5a1010 }));
-  iris.position.z = 0.55; iris.scale.z = 0.5;
+  // bloodshot, wet, far too big
+  const veins = document.createElement('canvas'); veins.width = 256; veins.height = 128;
+  { const c = veins.getContext('2d'); c.fillStyle = '#d8d0b4'; c.fillRect(0, 0, 256, 128);
+    for (let k = 0; k < 40; k++) { c.strokeStyle = `rgba(${120 + Math.random() * 60},20,20,${0.3 + Math.random() * 0.5})`; c.lineWidth = 0.5 + Math.random() * 1.5;
+      let x = Math.random() * 256, y = 128; c.beginPath(); c.moveTo(x, y);
+      for (let i = 0; i < 18; i++) { x += (Math.random() - 0.5) * 14; y -= 3 + Math.random() * 4; c.lineTo(x, y); } c.stroke(); } }
+  const vtex = new THREE.CanvasTexture(veins); vtex.colorSpace = THREE.SRGBColorSpace;
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 24, 16), new THREE.MeshBasicMaterial({ map: vtex }));
+  ball.rotation.x = -Math.PI / 2; // texture's red end faces the camera
+  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), new THREE.MeshBasicMaterial({ color: 0x6a5a20 }));
+  iris.position.z = 0.7; iris.scale.z = 0.42;
   const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), new THREE.MeshBasicMaterial({ color: 0x000000 }));
-  pupil.position.z = 0.78; pupil.scale.set(0.35, 1.2, 0.3);
+  pupil.position.z = 0.86; pupil.scale.set(0.32, 1.25, 0.3);
   G_EYE.add(ball, iris, pupil);
   const c4 = W.secCams[3].cam;
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(c4.quaternion);
@@ -545,7 +557,9 @@ function takePhoto(id) {
   setTimeout(() => audio.beep(2400, 0.04, 0.04), 60);
   G.flashA = 0.7;
   scene.updateMatrixWorld();
-  const canvas = photo.capture(scene, cam, { stamp: `${dateStr(G.day)}  D${G.day}`, grain: 22 + G.day * 4 });
+  W.setIR(1.1); // long exposure: the dark gives up what it is hiding
+  const canvas = photo.capture(scene, cam, { stamp: `${dateStr(G.day)}  D${G.day}  LONG EXP`, grain: 22 + G.day * 4, night: true });
+  W.setIR(0);
   ghosts.forEach((g) => (g.visible = false));
   const pol = document.createElement('div'); pol.className = 'polaroid';
   pol.appendChild(canvas);
@@ -565,6 +579,7 @@ function airlock(toInside) {
     if (toInside) { P.pos.set(-5.6, 0, 0); P.yaw = -Math.PI / 2; P.inside = true; }
     else {
       P.pos.set(-10.9, 0, 0); P.yaw = Math.PI / 2; P.inside = false;
+      if (!G.flashlight) toggleLight(true); // it is night out there
       if (G.day >= 6) onExitHunt();
     }
     P.pitch = 0;
@@ -573,7 +588,7 @@ function airlock(toInside) {
     if (!toInside && !G.oneShot['firstOut' + G.day]) {
       G.oneShot['firstOut' + G.day] = true;
       const lines = {
-        1: 'Quiet out here. Just me, the dust, and the Earth.',
+        1: 'No Earth in the sky out here. Just stars. And the dark.',
         3: 'Something feels... different out here today.',
         5: 'Don\'t look east. Don\'t look east.',
         6: 'Keep moving. Don\'t turn your back on them.',
@@ -659,7 +674,7 @@ function drawMonitors() {
   const d = G.day;
   const texts = [
     ['SELENE-1 OS 2.3', `O2   ${d >= 3 ? 91 : 98}%`, `PWR  ${G.powerOut ? '0' : d >= 2 ? 71 : 98}%`, `HULL ${d === 5 && !G.done.has('patch_hull') ? 'BREACH' : 'OK'}`],
-    ['COMMS', hasOpen('comms') ? '1 NEW MESSAGE' : 'NO NEW MSG', d >= 4 ? 'CARRIER 2: ???' : 'LINK OK', d < 7 ? `RELIEF T-${8 - d}D` : 'RELIEF TODAY'],
+    ['COMMS', hasOpen('comms') ? '1 NEW MESSAGE' : 'NO NEW MSG', d >= 6 ? 'RELAY: NO SIGNAL' : d >= 4 ? 'CARRIER 2: ???' : 'RELAY LINK OK', d < 7 ? `RELIEF T-${8 - d}D` : 'RELIEF TODAY'],
     ['CAM SYS', d >= 4 ? 'MOTION: CAM 03' : 'FEEDS 4/4 OK', d >= 5 ? 'MOTION: ALL' : '', d >= 6 ? 'IT SEES YOU' : ''],
   ];
   W.monitors.forEach((m, i) => {
@@ -913,7 +928,7 @@ function updateCreatures(dt, t) {
     if (!P.inside && c.obj.visible) nearest = Math.min(nearest, dist);
   }
   // proximity interference — the tape degrades when they are close
-  if (nearest < 14) G.glitch = Math.max(G.glitch, (14 - nearest) / 14 * 0.7);
+  if (nearest < 14) G.glitch = Math.max(G.glitch, (14 - nearest) / 14 * 0.3);
 }
 
 // window scare (inside, facing east window)
@@ -957,7 +972,7 @@ function viewCam() {
   const i = G.camIdx, d = G.day;
   const sc = W.secCams[i];
   sc.cam.aspect = innerWidth / innerHeight; sc.cam.updateProjectionMatrix();
-  $('cam-name').textContent = sc.name;
+  $('cam-name').textContent = sc.name + (i === 2 ? '' : '  · IR');
   ALL_GHOSTS.forEach((g) => (g.visible = false));
   const noSig = d === 6 && (i === 0 || i === 1);
   $('cam-nosig').classList.toggle('hidden', !noSig);
@@ -1204,7 +1219,7 @@ function showTitle() {
   showScreen('clear', `
     <div id="title-wrap">
       <div class="osd t1">SELENE-1</div>
-      <div class="osd t2">RECOVERED TAPE · LUNAR OUTPOST · 7 DAYS</div>
+      <div class="osd t2">RECOVERED TAPE · FAR SIDE OUTPOST · 7 DAYS</div>
       <div class="osd story">${INTRO_TEXT.replace(/\n/g, '<br>')}</div>
       <div class="menu">
         <button class="btn" id="btn-play">▶ PLAY TAPE${saved > 1 ? ' (DAY 1)' : ''}</button>
@@ -1309,7 +1324,17 @@ function updateLights(dt, t) {
   audio.setAlarm(d === 5 && !G.done.has('patch_hull') && P.inside && G.mode === 'play');
   W.commLamp.visible = hasOpen('comms') ? Math.sin(t * 6) > 0 : true;
   W.commLamp.material.color.setHex(hasOpen('comms') ? 0xffaa00 : 0x224411);
-  flash.intensity = G.flashlight ? (P.inside ? 14 : 40) : 0;
+  flash.intensity = G.flashlight ? (P.inside ? 14 : 75) * (G.flicker > 0 && !P.inside ? f : 1) : 0;
+  // floodlights run off the generator
+  const fp = G.powerOut ? 0 : (d === 7 ? 0.75 : 1);
+  W.floods.forEach((fl, i) => {
+    let k = fp;
+    if (k && d >= 5 && Math.sin(t * 17 + i * 7) * Math.sin(t * 3.3 + i) > 0.9) k *= 0.08;
+    if (k && G.flicker > 0) k *= f;
+    fl.light.intensity = fl.base * k;
+    fl.lens.material.color.setScalar(0.06 + 0.94 * k);
+    fl.halo.material.opacity = 0.8 * k;
+  });
   for (const b of W.blinkers) b.mesh.material.color.setHex(Math.sin(t * b.rate * Math.PI * 2) > 0 ? b.on : b.off);
   // sparks are audible only when close
   for (const s of W.sparks) s.near = s.active && s.pts.getWorldPosition(_to).distanceTo(camera.position) < 10;
@@ -1432,6 +1457,10 @@ function frame() {
   avatar.position.set(P.pos.x, P.inside ? 0.1 : terrainHeight(P.pos.x, P.pos.z), P.pos.z);
   avatar.rotation.y = P.yaw;
   const cam = G.mode === 'cams' ? W.secCams[G.camIdx].cam : camera;
+  // security feeds are infrared: boost the scene and render them as night vision
+  const ir = G.mode === 'cams';
+  W.setIR(ir ? (G.camIdx === 2 ? 0.2 : 1) : 0);
+  vhs.uniforms.uIR.value = ir ? 1 : 0;
   vhs.render(scene, cam);
 }
 

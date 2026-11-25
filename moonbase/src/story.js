@@ -3,14 +3,13 @@
 export const RELIEF_DAYS = 7;
 
 export const INTRO_TEXT =
-`NASA could only afford to send one astronaut to its new lunar outpost.
-That astronaut is you.
+`NASA could only afford to send one astronaut to its new outpost on the far side of the Moon. That astronaut is you.
 
-You have been alone on Selene-1 for 41 days. Keep the crops alive, collect samples,
-document everything, keep the station intact.
+It is the long lunar night: fourteen days without sun. Earth never rises here. Your only link home is one relay satellite.
 
-The relief crew of ARTEMIS RELIEF lands in 7 days with your evac pod.
-Just 7 more days.`;
+You have been alone on Selene-1 for 41 days. Keep the crops alive, collect samples, document everything, keep the station intact.
+
+The relief crew of ARTEMIS RELIEF lands in 7 days with your evac pod. Just 7 more days.`;
 
 export const TASK_LABELS = {
   comms: 'Read transmission (console)',
@@ -36,15 +35,15 @@ export const DAYS = {
     tasks: ['comms', 'crops', 'sample', 'analyze', 'photo', 'cams'],
     site: 'A', survey: 'A',
     comms: { from: 'HOUSTON — MISSION CONTROL', text:
-`Selene-1, Houston. Good morning.
+`Selene-1, Houston, via Lumen relay. Good morning, or whatever passes for it out there.
 All telemetry nominal. Relief crew is on schedule: T-minus 7 days.
 
-Standard rotation today: tend the crops, pull a core from Site A, and grab a survey photo from the Shackleton rim. Check the perimeter cameras when you get a chance.
+Standard rotation today: tend the crops, pull a core from Site A, and grab a long-exposure survey photo from the Daedalus rim. Check the perimeter cameras when you get a chance.
 
-Enjoy the quiet up there. Houston out.` },
+Enjoy the quiet. Houston out.` },
     crops: 'Lettuce, beans and potatoes all healthy. Watered and logged.\nEnough food to last until the relief crew gets here.',
     micro: 'Regolith. Anorthosite fragments, impact glass beads.\nExactly what it should be.',
-    photo: 'SURVEY A — Shackleton rim. Nominal.',
+    photo: 'SURVEY A — Daedalus rim. 30-second exposure. Nominal.',
     night: ['Slept well.', 'Dreamed of rain on Earth.'],
   },
   2: {
@@ -55,7 +54,7 @@ Enjoy the quiet up there. Houston out.` },
 `Selene-1, Houston.
 Our seismometer registered a small event near your position overnight. Probably a shallow moonquake, nothing to worry about.
 
-Solar Array B is reporting a 30% drop in output. Please go out and inspect.
+Solar Array B is reporting a fault. You will need it when the sun comes back. Please go out and inspect.
 
 Also: your survey photo came through with some compression artifacts. Please retake it from Point A.` },
     crops: 'A few leaves have grey spots on them. Fungus, probably.\nPruned them and adjusted the nutrient mix.',
@@ -91,7 +90,7 @@ We are receiving a second carrier signal on your frequency. It originates from t
 
 It is playing back your voice logs. Including ones you haven't recorded yet.
 
-Your dish is out of alignment. Fix it. And Selene-1... do not go east.` },
+Your dish has lost the relay. Realign it. And Selene-1... do not go east.` },
     crops: 'Every plant has turned to face the east window. Overnight.\nThere is no light coming from that direction.',
     micro: 'Cells. Membranes, nuclei. Something is alive in the regolith.\nThey\'re arranging themselves into a shape. It looks like an eye.\nIt blinked.',
     photo: 'SURVEY B — East horizon.\nThey\'re standing in a line. Watching the base.',
@@ -106,7 +105,7 @@ Your dish is out of alignment. Fix it. And Selene-1... do not go east.` },
 `SELENE-1. This is Houston. Listen carefully.
 Do not go outside unless absolutely necessary.
 
-The lunar orbiter imaged something on your eastern horizon this morning. It is large. Our best estimate is over a kilometre tall.
+The relay's thermal camera picked up something on your eastern horizon this morning. It is large. Our best estimate is over a kilometre tall. And it is warm.
 
 It is moving. Toward you.
 
@@ -120,8 +119,8 @@ Artemis Relief is burning extra fuel to get to you sooner. Hold on. Please hold 
     sub: 'RELIEF ARRIVES IN 2 DAYS',
     tasks: ['comms', 'inspect_container', 'repair_gen', 'cams'],
     comms: { from: 'HOUSTON — MISSION CONTROL', garble: 0.32, text:
-`...lene-1... ...ouston...
-...the orbiter is gone. It went dark over your position...
+`...lene-1... ...ouston... ...bouncing this off Artemis Relief...
+...the relay satellite is gone. It went dark over your position...
 ...it's in every frame now. Every single frame...
 
 Artemis Relief will attempt landing at Pad 1 tomorrow. You will need to light the beacon by hand.
@@ -150,7 +149,7 @@ export const NIGHT_GENERIC = ['...'];
 export const ENDING_LINES = [
   'SELENE-1 — FINAL TAPE.',
   'ARTEMIS RELIEF was lost with all four crew.',
-  'This recording was transmitted on a loop from the outpost for thirty-one days after contact was lost.',
+  'This recording was still transmitting from the far side, on a loop, thirty-one days after contact was lost.',
   'Orbital imaging of the site shows no outpost. No crater. No trace.',
   'On day thirty-two, seismometers on Earth began registering a rhythmic signal.',
   'One pulse every forty seconds.',
