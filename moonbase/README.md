@@ -1,0 +1,63 @@
+# SELENE-1 — a lunar found-footage horror game
+
+A mobile-friendly 3D atmospheric/cosmic horror game, presented as a degraded VHS
+recording recovered from a one-person NASA moon base.
+
+NASA could only afford to send one astronaut to its new lunar outpost. You've been
+alone on Selene-1 for 41 days, and the relief crew of *Artemis Relief* lands in 7 days
+with your evac pod. Keep the crops alive, collect and analyze samples, take survey
+photos, check the security cameras and keep the station repaired.
+
+Then things start going wrong.
+
+## Running it
+
+Everything is local and static (Three.js is vendored in `lib/`), but ES modules need
+a web server, so opening `index.html` from disk won't work:
+
+```sh
+cd moonbase
+python3 -m http.server 8000
+# open http://localhost:8000 (or http://<your-computer-ip>:8000 on your phone)
+```
+
+Progress is saved per day in `localStorage` ("CONTINUE — DAY N" on the title screen).
+
+## Controls
+
+| | Phone / tablet | Desktop |
+|---|---|---|
+| Move | Left thumb (floating joystick) | WASD / arrows, Shift to hurry |
+| Look | Drag with right thumb | Click, then mouse |
+| Interact | **USE** (hold it for repairs) | **E** (hold for repairs) |
+| Flashlight | **LIGHT** | **F** |
+| Task list | Tap the task header | Tab |
+
+Landscape orientation recommended. Headphones strongly recommended: all audio is
+synthesized live with Web Audio.
+
+## The 7 days
+
+| Day | Tasks | What goes wrong |
+|---|---|---|
+| 1 | Transmission, crops, sample A, microscope, survey photo, cameras | Nothing. Enjoy the quiet. |
+| 2 | Repair Solar Array B, sample B, retake photo | Claw gouges in the panel; something in the photo that wasn't there |
+| 3 | Inspect airlock, fix O2 scrubber, sample C, cameras | Scratches at head height; warm samples; a figure on the ridge and on CAM 01 |
+| 4 | Realign comms dish, sample D, east survey photo, cameras | Plants turn toward the east; a line of figures in the photo; something behind you on CAM 03; a face at the window |
+| 5 | Patch the hull breach, photograph the horizon, cameras | Something over a kilometre tall appears on the horizon. Footsteps every 40 seconds. |
+| 6 | Check the sample container, restore power at the generator | Creatures hunt you outside. They only move when you aren't looking at them. |
+| 7 | Light the landing beacon at Pad 1 | Relief arrives. |
+
+## Structure
+
+- `index.html`: HUD/OSD overlay, touch controls, screens, styles
+- `src/main.js`: game loop, controls, day/task logic, events, creature AI, camera feeds, photos, ending cinematic
+- `src/world.js`: procedural terrain, sky, Earth, habitat interior, exterior equipment
+- `src/creatures.js`: crawlers, watchers, the colossus, the relief lander, the astronaut avatar
+- `src/vhs.js`: low-resolution render target + VHS tape shader; photo capture
+- `src/audio.js`: procedural soundscape (drones, hiss, breathing, footfalls, groans, screeches)
+- `src/story.js`: all narrative text
+- `lib/three.module.min.js`: Three.js r160 (MIT, see `lib/THREE_LICENSE`)
+
+Things that only appear on photos and camera feeds live on render layer 1, which the
+player's own camera never draws.
