@@ -35,13 +35,13 @@ void main() {
     uv.x += sin(uv.y * 90.0 + t * 40.0) * 0.012 * uRewind;
   }
 
-  float jitter = (rand(vec2(line, floor(t * 30.0))) - 0.5) * 0.0014 * (1.0 + uGlitch * 14.0);
-  jitter += sin(uv.y * 5.0 + t * 1.1) * 0.0009;
+  float jitter = (rand(vec2(line, floor(t * 30.0))) - 0.5) * 0.0007 * (1.0 + uGlitch * 14.0);
+  jitter += sin(uv.y * 5.0 + t * 1.1) * 0.0005;
 
   // rolling tracking band
   float bandY = 1.0 - fract(t * 0.045);
   float inBand = 1.0 - smoothstep(0.0, 0.025 + uGlitch * 0.09, abs(uv.y - bandY));
-  jitter += inBand * (rand(vec2(line, t)) - 0.5) * (0.008 + uGlitch * 0.07);
+  jitter += inBand * (rand(vec2(line, t)) - 0.5) * (0.004 + uGlitch * 0.07);
 
   // block glitches
   float blk = floor(uv.y * 22.0);
@@ -54,7 +54,7 @@ void main() {
 
   uv.x += jitter;
 
-  float ca = 0.0022 + uGlitch * 0.012;
+  float ca = 0.0011 + uGlitch * 0.012;
   vec3 col;
   col.r = sampleCol(uv + vec2(ca, 0.0)).r;
   col.g = sampleCol(uv).g;
@@ -63,11 +63,11 @@ void main() {
   // chroma bleed / soft horizontal smear
   vec2 px = vec2(1.0 / uRes.x, 0.0);
   vec3 bl = (sampleCol(uv + px * 1.5) + sampleCol(uv - px * 1.5) + sampleCol(uv - px * 3.5)) / 3.0;
-  col = mix(col, bl, 0.38);
+  col = mix(col, bl, 0.18);
 
   // tape colour response: lifted blacks, slight desaturation, warm cast
   float l = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(vec3(l), col, 0.78);
+  col = mix(vec3(l), col, 0.85);
   col *= vec3(1.03, 0.99, 0.94);
   col = pow(max(col, 0.0), vec3(1.12)) * 0.9 + 0.012; // crushed blacks: the dark stays dark
   col = mix(col, col * vec3(1.35, 0.35, 0.3) + vec3(0.06, 0.0, 0.0), uRed);
@@ -76,12 +76,12 @@ void main() {
   col = mix(col, vec3(li * 0.8, li * 1.0, li * 0.84), uIR);
 
   // scanlines
-  col *= 0.86 + 0.14 * sin(vUv.y * uRes.y * 3.14159);
+  col *= 0.94 + 0.06 * sin(vUv.y * uRes.y * 3.14159);
 
   // grain
   float n = rand(vUv * uRes + fract(t * 7.13) * 100.0);
-  col += (n - 0.5) * (0.075 + uGlitch * 0.12 + uIR * 0.05);
-  col += inBand * n * 0.22;
+  col += (n - 0.5) * (0.035 + uGlitch * 0.12 + uIR * 0.04);
+  col += inBand * n * 0.1;
 
   // drop-out speckles
   float sp = step(0.9975 - uGlitch * 0.02, rand(vec2(floor(vUv.y * uRes.y * 0.5), floor(t * 24.0))));
@@ -126,7 +126,7 @@ export class VHS {
 
   setSize(w, h) {
     // low internal resolution sells the tape look and keeps phones fast
-    const targetH = Math.min(h, w < 900 ? 270 : 330);
+    const targetH = Math.min(h, w < 900 ? 340 : 440);
     const targetW = Math.round(targetH * (w / h));
     this.rt.setSize(targetW, targetH);
     this.uniforms.uRes.value.set(targetW, targetH);

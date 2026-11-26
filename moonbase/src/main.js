@@ -427,7 +427,7 @@ const INTS = [
     label: () => hasOpen('inspect_airlock') ? 'INSPECT SCRATCHES' : 'ENTER HAB',
     use: () => {
       if (hasOpen('inspect_airlock')) {
-        completeTask('inspect_airlock'); say(DAYS[3].airlock.replace('\n', ' '), 6); audio.sting(); G.glitch = 0.5;
+        completeTask('inspect_airlock'); say(DAYS[3].airlock.replace('\n', ' '), 6); audio.cue('scrape'); G.glitch = 0.5;
       } else airlock(true);
     } },
   { id: 'comms', inside: true, pos: V(1.7, 1.2, 3.25), label: () => hasOpen('comms') ? 'READ TRANSMISSION' : 'REPLAY TRANSMISSION', use: openComms },
@@ -517,7 +517,7 @@ function tendCrops() {
   if (hasOpen('crops')) completeTask('crops');
   audio.noiseBurst({ freq: 1200, q: 0.6, dur: 0.8, vol: 0.06, attack: 0.1 });
   say(text.replace(/\n/g, ' '), 6.5);
-  if (G.day >= 5) { audio.sting(); G.glitch = 0.4; }
+  if (G.day >= 5) { audio.cue('swell'); G.glitch = 0.4; }
   if (G.day === 2 && !G.oneShot.slam) {
     // nothing has happened yet. Then something hits the wall beside you.
     G.oneShot.slam = true;
@@ -543,7 +543,7 @@ function useMicroscope() {
       },
     });
   } else if (hasOpen('inspect_container')) {
-    audio.sting(); G.glitch = 0.6;
+    audio.cue('braam'); G.glitch = 0.6;
     openOverlay({ title: 'SAMPLE CONTAINER', text: DAYS[6].container, onClose: () => completeTask('inspect_container') });
   }
 }
@@ -585,7 +585,7 @@ function takePhoto(id) {
   const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = `SURVEY ${id} — DAY ${G.day}`; pol.appendChild(cap);
   openOverlay({
     title: `SURVEY PHOTO — POINT ${id}`, media: pol, text: DAYS[G.day].photo,
-    onClose: () => { completeTask('photo'); if (G.day >= 2) { audio.sting(); G.glitch = 0.5; } },
+    onClose: () => { completeTask('photo'); if (G.day >= 2) { audio.cue(['tapestop', 'cry', 'scrape', 'tapestop', 'swell', 'cry'][G.day - 2]); G.glitch = 0.5; } },
   });
 }
 
@@ -958,7 +958,7 @@ function updateCreatures(dt, t) {
     }
   }
   // proximity interference — the tape degrades when they are close
-  if (nearest < 14) G.glitch = Math.max(G.glitch, (14 - nearest) / 14 * 0.3);
+  if (nearest < 14) G.glitch = Math.max(G.glitch, (14 - nearest) / 14 * 0.1);
   G.fear = clamp((22 - nearest) / 16, 0, 1);
 }
 
@@ -1174,7 +1174,7 @@ function exitCams() {
   if (G.camSeen.size < 4 && hasOpen('cams')) say(`Checked ${G.camSeen.size}/4 cameras.`, 3);
   if (G.oneShot.behind && !G.oneShot.behindDone) {
     G.oneShot.behindDone = true;
-    G.flicker = 1.2; audio.sting(); audio.whisper(); G.glitch = 1;
+    G.flicker = 1.2; audio.cue('pulse'); G.glitch = 1;
     setTimeout(() => say('Camera 3. There was something standing RIGHT BEHIND ME.', 5, true), 900);
   }
   if (G.day === 3 && G.camSeen.has(0) && !G.oneShot.solarSeen) { G.oneShot.solarSeen = true; say('Camera 1... someone standing by the solar array?', 4.5); }
@@ -1187,13 +1187,14 @@ function ambientEvent() {
   const pool = [];
   if (d >= 2) pool.push('knock');
   if (d >= 3) pool.push('flicker', 'whisper');
-  if (d >= 4) pool.push('static', 'flicker');
+  if (d >= 4) pool.push('static', 'flicker', 'cue');
   if (d >= 5) pool.push('groan', 'groan');
   if (!pool.length) return;
   const e = pool[Math.floor(Math.random() * pool.length)];
   if (e === 'knock' && P.inside) { audio.knock(2 + Math.floor(Math.random() * 3)); G.shake = 0.05; }
   if (e === 'flicker') { G.flicker = 0.6 + Math.random() * 0.8; audio.spark(); }
   if (e === 'whisper') audio.whisper();
+  if (e === 'cue') audio.cue(Math.random() < 0.5 ? 'cry' : 'scrape');
   if (e === 'static') { audio.staticBurst(0.8, 0.12); G.glitch = 0.6; }
   if (e === 'groan') { audio.groan(0.2 + (d - 5) * 0.12, 7); G.shake = 0.1; }
 }
@@ -1438,15 +1439,23 @@ function updatePlayer(dt) {
   }
   P.speed = speed;
   const ground = P.inside ? 0.1 : terrainHeight(P.pos.x, P.pos.z);
-  const stride = P.inside ? 0.75 : 1.5;
+  // head bob is driven by the step cycle itself, so every dip lands on a footfall
+  const stride = (P.inside ? 1.25 : 2.1) * (run ? 1.2 : 1);
   if (speed > 0.1) {
-    P.bob += speed * dt * (P.inside ? 9 : 4.2);
     P.stepAcc += speed * dt;
-    if (P.stepAcc > stride) { P.stepAcc = 0; audio.step(!P.inside); }
+    if (P.stepAcc >= stride) { P.stepAcc -= stride; P.foot = -(P.foot || 1); audio.step(!P.inside); }
+    P.bobAmt = Math.min(1, (P.bobAmt || 0) + dt * 3);
+  } else {
+    P.bobAmt = Math.max(0, (P.bobAmt || 0) - dt * 3);
+    // finish the step we were in, so stopping doesn't freeze mid-stride
+    if (P.stepAcc > 0) { P.stepAcc += dt * 2; if (P.stepAcc >= stride) { P.stepAcc = 0; if (dt) audio.step(!P.inside); } }
   }
-  const bobY = P.inside ? Math.sin(P.bob) * 0.035 : Math.abs(Math.sin(P.bob)) * 0.16;
+  const ph = Math.min(1, P.stepAcc / stride), amt = P.bobAmt || 0;
+  // indoors: low at each heel strike, high mid-stride. Outside: a long, low-gravity lope
+  const bobY = (P.inside ? -Math.cos(ph * Math.PI * 2) * 0.022 : Math.sin(ph * Math.PI) * 0.09 - 0.03) * amt;
+  const sway = Math.sin(ph * Math.PI) * (P.foot || 1) * (P.inside ? 0.003 : 0.008) * amt;
   camera.position.set(P.pos.x, ground + 1.62 + bobY, P.pos.z);
-  camera.rotation.set(P.pitch, P.yaw, Math.sin(P.bob * 0.5) * (P.inside ? 0.004 : 0.012));
+  camera.rotation.set(P.pitch, P.yaw, sway);
 }
 
 function updateInteraction(dt) {
@@ -1544,7 +1553,7 @@ function updateWorld(dt, t) {
       _a.copy(colossus.root.position); _a.y += 700;
       if (isSeen(_a, 1e5, 0)) {
         G.oneShot.sighted = true;
-        audio.sting(); audio.groan(0.5, 8); G.glitch = 0.9; G.shake = 0.3;
+        audio.cue('braam'); audio.groan(0.5, 8); G.glitch = 0.9; G.shake = 0.3;
         say('...oh my god.', 4, true);
       }
     }
@@ -1562,11 +1571,11 @@ function updateVHS(dt, t) {
   const d = G.day;
   G.glitch = Math.max(0, G.glitch - dt * 0.9);
   G.flashA = Math.max(0, G.flashA - dt * 1.6);
-  const baseGlitch = G.mode === 'title' ? 0.02 : [0, 0, 0.01, 0.03, 0.05, 0.08, 0.12, 0.16][d] || 0;
+  const baseGlitch = G.mode === 'title' ? 0.02 : [0, 0, 0.005, 0.012, 0.02, 0.035, 0.05, 0.07][d] || 0;
   let glitch = baseGlitch + G.glitch;
   let noise = 0;
   if (G.mode === 'cams') {
-    glitch += 0.08 + d * 0.02;
+    glitch += 0.03 + d * 0.01;
     if (d === 6 && (G.camIdx === 0 || G.camIdx === 1)) noise = 0.85;
   }
   if (G.mode !== 'cine') vhs.uniforms.uNoise.value = noise;

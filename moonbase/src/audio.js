@@ -529,13 +529,101 @@ export class AudioEngine {
     this.thud(46, 0.6 * vol);
   }
 
+  // ---- dread cues: distinct one-shots for "something is wrong" moments ----
+  // Each event gets its own colour instead of the same sting every time.
+  cue(name) {
+    if (!this.ready) return;
+    const names = ['swell', 'braam', 'scrape', 'tapestop', 'cry', 'pulse'];
+    if (!name) { // random, never the same twice in a row
+      do name = names[Math.floor(Math.random() * names.length)]; while (name === this.lastCue);
+    }
+    this.lastCue = name;
+    this['_' + name]();
+  }
+  // reversed swell that rushes in and cuts dead
+  _swell() {
+    const t = this.now, d = 2.4;
+    const s = this._shot(this.pink, t, d);
+    const f = this._f('bandpass', 180, 1.2); f.frequency.exponentialRampToValueAtTime(2600, t + d);
+    const g = this._g(0); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + d); g.gain.setValueAtTime(0.0001, t + d + 0.01);
+    s.connect(f).connect(g); this._out(g, { room: 0, hall: 0.15 });
+    for (const fr of [65.4, 69.3, 98, 103.8]) {
+      const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr;
+      const og = this._g(0); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.05, t + d); og.gain.setValueAtTime(0.0001, t + d + 0.01);
+      o.connect(this._f('lowpass', 500, 1)).connect(og); o.start(t); o.stop(t + d + 0.05); this._out(og, { room: 0 });
+    }
+    setTimeout(() => this.thud(38, 0.5), d * 1000);
+  }
+  // huge, low, distorted horn
+  _braam() {
+    const t = this.now;
+    const lp = this._f('lowpass', 180, 2);
+    lp.frequency.setValueAtTime(180, t); lp.frequency.exponentialRampToValueAtTime(1300, t + 0.35); lp.frequency.exponentialRampToValueAtTime(220, t + 3.5);
+    const sh = this.ctx.createWaveShaper(); sh.curve = this._curve(3);
+    const g = this._g(0); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.09); g.gain.exponentialRampToValueAtTime(0.0001, t + 4);
+    for (const fr of [41.2, 41.7, 61.7, 82.4, 87.3]) {
+      const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(fr * 1.03, t); o.frequency.exponentialRampToValueAtTime(fr, t + 0.4);
+      o.connect(lp); o.start(t); o.stop(t + 4.1);
+    }
+    lp.connect(sh).connect(g); this._out(g, { hall: 0.7, room: 0.2 });
+  }
+  // bowed sheet metal: a slow, singing shriek
+  _scrape() {
+    const t = this.now, d = 3.2;
+    const s = this._shot(this.white, t, d);
+    const ex = this._g(0); ex.gain.setValueAtTime(0.0001, t); ex.gain.exponentialRampToValueAtTime(0.5, t + 0.9); ex.gain.linearRampToValueAtTime(0.25, t + 2); ex.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    const am = this._shot(this.brown, t, d, 0.3); const amg = this._g(0.4); am.connect(amg).connect(ex.gain); // uneven bow pressure
+    s.connect(ex);
+    const sum = this._g(0.45);
+    for (const [f, q, gg] of [[523, 80, 1], [741, 90, 0.8], [1187, 110, 0.6], [1663, 120, 0.5], [2391, 140, 0.35], [3517, 160, 0.2]]) {
+      const bp = this._f('bandpass', f * (0.98 + Math.random() * 0.04), q);
+      bp.frequency.linearRampToValueAtTime(f * 0.97, t + d);
+      ex.connect(bp).connect(this._link(gg, sum));
+    }
+    this._out(sum, { hall: 0.6, room: 0.3, pan: Math.random() - 0.5 });
+  }
+  // the tape drags: everything sags, a tone winds down, then it catches
+  _tapestop() {
+    const t = this.now;
+    this.master.gain.cancelScheduledValues(t);
+    this.master.gain.setValueAtTime(this.master.gain.value, t);
+    this.master.gain.linearRampToValueAtTime(0.2, t + 0.5); this.master.gain.setValueAtTime(0.2, t + 0.9); this.master.gain.linearRampToValueAtTime(0.9, t + 1.4);
+    const o = this.ctx.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.85);
+    const o2 = this.ctx.createOscillator(); o2.type = 'triangle';
+    o2.frequency.setValueAtTime(233, t); o2.frequency.exponentialRampToValueAtTime(30, t + 0.85);
+    const sh = this.ctx.createWaveShaper(); sh.curve = this._curve(2.5);
+    const g = this._g(0); this._env(g, t, 0.02, 0.5, 0.9);
+    o.connect(sh); o2.connect(sh); sh.connect(this._f('lowpass', 1800)).connect(g);
+    o.start(t); o2.start(t); o.stop(t + 1); o2.stop(t + 1);
+    g.connect(this.ctx.destination); // bypasses the ducked master
+    this.staticBurst(0.3, 0.1);
+  }
+  // a scream, very far away, carried across the plain
+  _cry() {
+    const t = this.now, p = 300 + Math.random() * 120;
+    this._voice(t, 2.2, {
+      f0: [[0, p], [0.2, p * 1.5], [0.6, p * 1.3], [1, p * 0.5]], vowels: ['a', 'o', 'u'], scale: 1, vol: 0.09,
+      rasp: 0.4, jitter: 0.08, vib: [6, 0.04], drive: 2, att: 0.3, rel: 1, hall: 1.6, room: 0, pan: Math.random() * 1.4 - 0.7,
+    });
+  }
+  // your own pulse, suddenly very loud, and a voice that isn't yours
+  _pulse() {
+    const t = this.now;
+    for (let i = 0; i < 3; i++) this._heart(t + i * 0.62, (1 - i * 0.2) * 2.2);
+    setTimeout(() => this.whisper(), 900);
+  }
+
   // everything at once, as loud as it gets
   jumpscare(vol = 1, pan = 0) {
     if (!this.ready) return;
     this.slam(vol, pan);
-    this.screech(0.55 * vol, pan);
-    this.sting(1.1 * vol);
+    this.screech(0.6 * vol, pan);
     this.staticBurst(0.5, 0.25 * vol);
+    // sub drop under the hit, felt in the chest
+    const t = this.now, o = this.ctx.createOscillator();
+    o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(24, t + 1.2);
+    const g = this._g(0); this._env(g, t, 0.005, 0.7 * vol, 1.3); o.connect(g); o.start(t); o.stop(t + 1.4); this._out(g, { hall: 0.3 });
   }
 
   whisper(pan) {
