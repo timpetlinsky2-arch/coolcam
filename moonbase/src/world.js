@@ -608,19 +608,67 @@ export function buildWorld(scene) {
     const st = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0x00ff44 })); st.position.set(0.04, 0.45, 0.85); innerDoor.add(st);
   }
   W.outerDoor = outerDoor; W.innerDoor = innerDoor;
-  // claw scratches (day 3+): deep gouges beside the outer hatch
+  // claw gouges (day 3+): four-fingered furrows torn through the paint into
+  // the hatch's aluminium. Paint chipped away around each cut, a bright burr
+  // thrown up on one lip, a shadowed floor, regolith ground into the grooves.
   {
-    const g = new THREE.Group();
-    const m = lam(0x0e0c0a);
-    const sg = new THREE.BoxGeometry(0.03, 1, 0.04);
-    for (let set = 0; set < 3; set++) for (let i = 0; i < 4; i++) {
-      const s = new THREE.Mesh(sg, m);
-      const len = 0.6 + Math.sin(i * 3 + set) * 0.2;
-      s.scale.y = len;
-      s.position.set(0, 1.6 - set * 0.35 - i * 0.04, -0.75 + set * 0.55 + i * 0.09); s.rotation.x = 0.35 - set * 0.3;
-      g.add(s);
+    const N = 1024, SZ = 1.9;
+    const col = document.createElement('canvas'); col.width = col.height = N;
+    const bmp = document.createElement('canvas'); bmp.width = bmp.height = N;
+    const c = col.getContext('2d'), bc = bmp.getContext('2d');
+    bc.fillStyle = '#808080'; bc.fillRect(0, 0, N, N);
+    let sd = 991; const R = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    const px = N / SZ;
+    const sets = [
+      { x: 0.25, y: 0.12, a: 1.95, len: 1.05, sp: 0.075 },   // a downward swipe across the hatch
+      { x: 0.42, y: 0.55, a: 2.35, len: 0.8, sp: 0.065 },
+      { x: -0.45, y: 0.4, a: 1.35, len: 0.7, sp: 0.07 },
+    ];
+    c.lineCap = bc.lineCap = 'round'; c.lineJoin = bc.lineJoin = 'round';
+    for (const S0 of sets) for (let f = 0; f < 4; f++) {
+      const pts = [], ang = S0.a + (R() - 0.5) * 0.06, curve = (R() - 0.5) * 0.25;
+      const ox = Math.cos(ang + Math.PI / 2) * S0.sp * f, oy = Math.sin(ang + Math.PI / 2) * S0.sp * f;
+      const L = S0.len * (f === 3 ? 0.65 : 0.85 + R() * 0.25), start = R() * 0.06;
+      for (let j = 0; j <= 40; j++) {
+        const u = j / 40, a = ang + curve * u, d = start + u * L;
+        pts.push([N / 2 + (S0.x + ox + Math.cos(a) * d) * px, N / 2 - (S0.y + oy - Math.sin(a) * d) * px, u]);
+      }
+      const W0 = (0.016 + R() * 0.009) * px;
+      const taper = (u) => Math.sin(Math.min(1, u * 1.1) * Math.PI) ** 0.5 * (u < 0.08 ? 1.25 : 1); // digs in hard, then lifts off
+      // 1) paint torn away around the cut: ragged, chipped margin of bare metal
+      for (let j = 1; j < pts.length; j++) {
+        const [x, y, u] = pts[j], w = W0 * taper(u) * (2.4 + R() * 1.6);
+        c.fillStyle = `rgba(${118 + R() * 25},${116 + R() * 22},${110 + R() * 20},0.95)`;
+        c.beginPath();
+        for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2, r = w * (0.4 + R() * 0.7); c[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); }
+        c.fill();
+        if (R() < 0.25) { // flakes of paint lifted further out
+          const a = R() * 7, d = w * (1.2 + R() * 1.5);
+          c.fillStyle = `rgba(105,102,96,${0.5 + R() * 0.4})`; c.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 2 + R() * 5, 2 + R() * 4);
+        }
+      }
+      const stroke = (ctx, style, wf, dx, dy) => {
+        for (let j = 1; j < pts.length; j++) {
+          ctx.strokeStyle = style; ctx.lineWidth = Math.max(0.5, W0 * taper(pts[j][2]) * wf);
+          ctx.beginPath(); ctx.moveTo(pts[j - 1][0] + dx, pts[j - 1][1] + dy); ctx.lineTo(pts[j][0] + dx, pts[j][1] + dy); ctx.stroke();
+        }
+      };
+      const nx = Math.cos(ang) * 0.0045 * px, ny = Math.sin(ang) * 0.0045 * px; // across the groove
+      stroke(c, 'rgba(232,230,224,0.95)', 0.55, -ny, -nx);   // burr: bright raised lip
+      stroke(c, 'rgba(40,36,32,0.95)', 0.9, 0, 0);            // groove floor
+      stroke(c, 'rgba(10,9,8,0.9)', 0.4, ny * 0.6, nx * 0.6);  // deepest line, in shadow
+      stroke(c, 'rgba(95,88,78,0.5)', 0.25, 0, 0);             // regolith packed in
+      stroke(bc, 'rgb(220,220,220)', 1.5, -ny, -nx);          // relief: lips up, groove down
+      stroke(bc, 'rgb(20,20,20)', 0.9, 0, 0);
     }
-    g.position.set(-9.62, 0, 0); g.visible = false; hab.add(g);
+    // keep it on the hatch face
+    c.globalCompositeOperation = 'destination-in';
+    c.beginPath(); c.arc(N / 2, N / 2, 0.83 * px, 0, 7); c.fill();
+    const tex = new THREE.CanvasTexture(col); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const btex = new THREE.CanvasTexture(bmp);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(SZ, SZ), new THREE.MeshPhongMaterial({ map: tex, bumpMap: btex, bumpScale: 4, transparent: true, shininess: 50, specular: 0x777777, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.rotation.y = -Math.PI / 2; m.position.set(-0.062, 0, 0);
+    const g = new THREE.Group(); g.add(m); g.visible = false; outerDoor.add(g);
     W.scratches = g;
   }
 
@@ -1048,42 +1096,98 @@ export function buildWorld(scene) {
     W.corridor = { group: cg, y: CY, x0: X0, x1: X0 - LEN, len: LEN };
   }
 
-  // ---- frost on the window: hand prints pressed in from the outside ----
+  // ---- the window: a film of regolith dust and condensation, and hand
+  // prints pressed into it from the outside ----
   {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 144;
+    const CW = 1536, CH = 432;
+    const c = document.createElement('canvas'); c.width = CW; c.height = CH;
+    const mask = document.createElement('canvas'); mask.width = CW; mask.height = CH;
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
     m.rotation.y = -Math.PI / 2; m.position.set(HX - T / 2 + 0.03, 1.7, 0); hab.add(m);
-    const hand = (ctx, x, y, s, a, drag) => {
+    // a hand print in dust is many small contacts, not a silhouette: palm
+    // pads, three pads per finger with creases between them, soft edges
+    const hand = (ctx, R, x, y, s, a, drag) => {
       ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(s, s);
-      ctx.beginPath(); ctx.ellipse(0, 0, 9, 11, 0, 0, 7); ctx.fill();
-      for (let f = 0; f < 4; f++) { // too-long fingers
-        ctx.beginPath(); ctx.ellipse(-7 + f * 4.6, -22 - (f === 1 || f === 2 ? 6 : 0), 1.9, 13 + (f === 1 ? 4 : 0), (f - 1.5) * 0.08, 0, 7); ctx.fill();
+      const blob = (bx, by, rx, ry, rot, al) => { ctx.globalAlpha = al; ctx.beginPath(); ctx.ellipse(bx, by, rx, ry, rot, 0, 7); ctx.fill(); };
+      // palm: heel pads and the pads under the knuckles, the hollow left mostly untouched
+      blob(-9, 14, 11, 9, 0.3, 0.55); blob(10, 15, 10, 10, -0.2, 0.5);
+      blob(-11, -6, 6, 5, 0, 0.45); blob(-3, -9, 6, 5, 0, 0.5); blob(5, -9, 6, 5, 0, 0.5); blob(12, -6, 5.5, 5, 0, 0.45);
+      blob(0, 4, 12, 9, 0, 0.25);
+      // four fingers far too long, slightly splayed; each knuckle a gap
+      const fx = [-11, -3.6, 3.8, 11], fl = [36, 44, 42, 32];
+      for (let f = 0; f < 4; f++) {
+        const sp = (f - 1.5) * 0.09 + (R() - 0.5) * 0.06;
+        const mid = 13 + fl[f] / 2;
+        blob(fx[f] + Math.sin(sp) * mid, -Math.cos(sp) * mid, 2.6, fl[f] / 2, sp, 0.35);
+        for (let k = 0; k < 3; k++) {
+          const d = 13 + (k + 0.5) * fl[f] / 3;
+          blob(fx[f] + Math.sin(sp) * d, -Math.cos(sp) * d, 3 - k * 0.3, fl[f] / 8.5, sp, k === 2 ? 0.8 : 0.5);
+        }
+        if (drag) for (let k = 0; k < 8; k++) blob(fx[f] + Math.sin(sp) * (14 + fl[f]) * 0.9, -(14 + fl[f]) * 0.9 + k * drag / 8, 2.4, 3, 0, 0.35 * (1 - k / 8));
       }
-      ctx.beginPath(); ctx.ellipse(11, -2, 2, 9, 0.9, 0, 7); ctx.fill();
-      if (drag) ctx.fillRect(-9, 0, 18, drag);
-      ctx.restore();
+      // thumb, set too low
+      blob(20, 10, 3.5, 9, 0.9, 0.5); blob(26, 3, 3.2, 7, 0.9, 0.75);
+      if (drag) for (let k = 1; k < 10; k++) blob((R() - 0.5) * 3, 14 + k * drag / 9, 16 - k, 6, 0, 0.25 * (1 - k / 10));
+      ctx.restore(); ctx.globalAlpha = 1;
     };
     W.setFrost = (day) => {
       const ctx = c.getContext('2d');
-      ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, 512, 144);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.clearRect(0, 0, CW, CH);
       m.visible = day >= 3;
       if (day < 3) return;
-      const img = ctx.createImageData(512, 144);
-      for (let i = 0; i < img.data.length; i += 4) {
-        const x = (i / 4) % 512, y = Math.floor(i / 4 / 512);
-        const edge = Math.min(x, 511 - x, y * 3, (143 - y) * 3) / 60;
-        const a = Math.max(0, 0.55 - Math.min(1, edge) * 0.3) + Math.random() * 0.12;
-        img.data[i] = 210; img.data[i + 1] = 222; img.data[i + 2] = 232; img.data[i + 3] = a * 255;
-      }
-      ctx.putImageData(img, 0, 0);
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.fillStyle = 'rgba(0,0,0,0.92)';
       let rs = 17 + day;
       const R = () => { rs = (rs * 16807) % 2147483647; return rs / 2147483647; };
-      const n = day === 3 ? 2 : day === 4 ? 7 : 22;
-      for (let i = 0; i < n; i++) hand(ctx, 40 + R() * 430, 60 + R() * 60, 0.9 + R() * 0.5, (R() - 0.5) * 0.6, day >= 4 && R() < 0.5 ? 20 + R() * 50 : 0);
-      if (day >= 5) { ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.9)'; ctx.font = 'bold 40px Arial'; ctx.fillText('LET US IN', 150, 120); }
+      // the film: thin and grey, heavier toward the frame, mottled
+      const img = ctx.createImageData(CW, CH);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const x = (i / 4) % CW, y = Math.floor(i / 4 / CW);
+        const edge = Math.min(1, Math.min(x, CW - 1 - x, y * 2.5, (CH - 1 - y) * 1.2) / 140);
+        const a = 0.38 - edge * 0.14 + (Math.random() - 0.5) * 0.08 + Math.sin(x * 0.013 + Math.sin(y * 0.02) * 3) * 0.025;
+        const v = 175 + Math.random() * 30;
+        img.data[i] = v; img.data[i + 1] = v * 1.02; img.data[i + 2] = v * 1.05; img.data[i + 3] = Math.max(0, a) * 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      // condensation runs: clear tracks with a bead at the bottom
+      ctx.globalCompositeOperation = 'destination-out';
+      for (let k = 0; k < 30; k++) {
+        const x = R() * CW, y0 = R() * CH * 0.6, l = 20 + R() * 140;
+        ctx.globalAlpha = 0.25 + R() * 0.35; ctx.lineWidth = 1 + R() * 2; ctx.strokeStyle = '#000';
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.quadraticCurveTo(x + (R() - 0.5) * 6, y0 + l / 2, x + (R() - 0.5) * 4, y0 + l); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y0 + l, 2 + R() * 1.5, 0, 7); ctx.fill();
+      }
+      // the prints, blurred because nothing presses into dust with a hard edge
+      const mk = mask.getContext('2d');
+      mk.globalCompositeOperation = 'source-over'; mk.clearRect(0, 0, CW, CH);
+      mk.filter = 'blur(1.4px)'; mk.fillStyle = '#000';
+      const n = day === 3 ? 2 : day === 4 ? 7 : 20;
+      for (let i = 0; i < n; i++) hand(mk, R, 120 + R() * 1300, 170 + R() * 170, (1.5 + R() * 0.7), (R() - 0.5) * 0.7, day >= 4 && R() < 0.5 ? 25 + R() * 60 : 0);
+      // finger-written in the dust, one slow stroke per line
+      if (day >= 5) {
+        const GL = { L: [[[0, 0], [0, 1], [0.7, 1]]], E: [[[0.7, 0], [0, 0], [0, 1], [0.7, 1]], [[0, 0.5], [0.55, 0.5]]], T: [[[0, 0], [0.8, 0]], [[0.4, 0], [0.4, 1]]],
+          U: [[[0, 0], [0, 0.75], [0.15, 1], [0.55, 1], [0.7, 0.75], [0.7, 0]]], S: [[[0.7, 0.1], [0.5, 0], [0.15, 0], [0, 0.2], [0.1, 0.45], [0.6, 0.55], [0.7, 0.8], [0.55, 1], [0.15, 1], [0, 0.9]]],
+          I: [[[0.2, 0], [0.2, 1]]], N: [[[0, 1], [0, 0], [0.7, 1], [0.7, 0]]] };
+        mk.filter = 'blur(1.2px)'; mk.lineCap = 'round'; mk.lineJoin = 'round'; mk.strokeStyle = '#000';
+        let x = 430; const y = 250, hgt = 95;
+        for (const ch of 'LET US IN') {
+          if (ch === ' ') { x += 50; continue; }
+          for (const st of GL[ch]) {
+            mk.globalAlpha = 0.7 + R() * 0.3; mk.lineWidth = 10 + R() * 4; mk.beginPath();
+            st.forEach(([u, v], i) => mk[i ? 'lineTo' : 'moveTo'](x + u * hgt * 0.75 + (R() - 0.5) * 5, y + v * hgt + (R() - 0.5) * 5));
+            mk.stroke();
+          }
+          // a run where the finger lifted off
+          mk.globalAlpha = 0.45; mk.lineWidth = 3; mk.beginPath(); mk.moveTo(x + hgt * 0.3, y + hgt); mk.lineTo(x + hgt * 0.3 + (R() - 0.5) * 3, y + hgt + 15 + R() * 40); mk.stroke();
+          x += hgt * 0.75 + 26;
+        }
+        mk.globalAlpha = 1;
+      }
+      // skin ridges and patchy contact: what's left of the dust inside a print
+      mk.filter = 'none'; mk.globalCompositeOperation = 'destination-out';
+      for (let k = 0; k < 14000; k++) { mk.globalAlpha = 0.2 + R() * 0.4; mk.fillRect(R() * CW, R() * CH, 1 + R() * 2.5, 1); }
+      mk.globalAlpha = 1;
+      ctx.drawImage(mask, 0, 0);
+      ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.globalAlpha = 1;
       tex.needsUpdate = true;
     };
     W.setFrost(0);
@@ -1509,7 +1613,7 @@ export function buildWorld(scene) {
 
   // sample sites
   W.sites = {};
-  const siteDefs = { A: [-22, -36], B: [26, 30], C: [44, -14], D: [-38, 28] };
+  const siteDefs = { A: [-22, -36], B: [26, 30], C: [44, -14], D: [-86, 68] }; // D is far out: the long walk, and the run back
   const flagGeo = (() => { const g = new THREE.PlaneGeometry(0.45, 0.3, 6, 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 12) * 0.02); g.computeVertexNormals(); return g; })();
   const siteRock = displace(new THREE.DodecahedronGeometry(0.55, 1), 1, 1, 5, (x, y, z) => fbm3(x * 2.5, y * 2.5, z * 2.5, 3) * 0.16 + noise3(x * 8, y * 8, z * 8) * 0.03);
   for (const [id, [x, z]] of Object.entries(siteDefs)) {

@@ -351,7 +351,7 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
   const { tall, body, headPivot, jaw, limbs } = U;
   const dt = U.lastT === undefined ? 0 : Math.min(0.1, Math.max(0, t - U.lastT));
   U.lastT = t;
-  const rage = opt.rage || 0;
+  const rage = opt.rage || 0, rear = opt.rear || 0;
   if (!U.init) {
     U.init = true; headPivot.rotation.order = 'YXZ';
     U.hy = 0; U.hx = 0; U.hz = 0; U.ty = 0; U.tx = 0; U.tz = 0.9; U.nextSnap = 0; U.stare = 0; U.gallop = 0;
@@ -375,6 +375,12 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
     body.position.y = 0.18 * rage + Math.sin(t * 30) * 0.01;
     body.rotation.x = -0.45 * rage;
     body.rotation.z = Math.sin(t * 23) * 0.04;
+  } else if (rear) {
+    // slow and deliberate: up on its hind legs, hands flat against whatever is in front of it
+    U.rear = (U.rear || 0) + (rear - (U.rear || 0)) * Math.min(1, dt * 1.5);
+    body.position.y = 0.2 * U.rear + br * 0.01;
+    body.rotation.x = -0.55 * U.rear;
+    body.rotation.z = 0;
   } else {
     const crouch = moving ? -0.13 - U.gallop * 0.06 : -0.02;
     body.position.y = crouch + lift * (0.05 + U.gallop * 0.05) + (moving ? 0 : br * 0.012);
@@ -434,7 +440,7 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
       if (F.k < 1) busy = pattern[i];
       else err[pattern[i]] = Math.max(err[pattern[i]], F.p.distanceTo(TG[i]));
     });
-    if (busy === -1 && !rage) {
+    if (busy === -1 && !rage && !rear) {
       const g = err[0] >= err[1] ? 0 : 1;
       if (err[g] > thresh) limbs.forEach((L, i) => {
         const F = U.feet[i];
@@ -452,6 +458,10 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
         f.y += Math.sin(t * 0.7 + L.side) * 0.03 + rage * 1.6;
         if (Math.sin(t * 7.3 + L.side * 4) > 0.97) f.y += 0.06; // fingers spasm
       }
+    } else if (rear && i < 2) {
+      // palms pressed to the door, fingers curling as it listens
+      const k = U.rear || 0;
+      f.set(L.rest.x * 0.35, 0.25 + k * 1.05 + Math.sin(t * 1.3 + i) * 0.02, 0.62 + k * 0.1);
     } else if (rage && i < 2) {
       // forelimbs rise and reach, claws spread toward the target
       f.set(L.rest.x * 0.55, 1.3 + Math.sin(t * 19 + i) * 0.06, L.rest.z + 0.6);
@@ -483,7 +493,7 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
     L.spur.position.copy(_E); L.spur.quaternion.setFromUnitVectors(_Y, _h.normalize());
     L.hand.position.copy(f);
     if (L.kind === 'hand') L.hand.rotation.set(0.15 - rage * 1.2, L.side * 0.4, 0);
-    else L.hand.rotation.set(rage && i < 2 ? -1.1 : 0, Math.atan2(L.rest.x * 0.5, L.rest.z > 0 ? 1 : -1), 0);
+    else L.hand.rotation.set((rage || rear) && i < 2 ? -1.35 : 0, Math.atan2(L.rest.x * 0.5, L.rest.z > 0 ? 1 : -1), 0);
   });
   if (!tall) U.planted = true;
 }
@@ -571,30 +581,60 @@ export function makeColossus() {
   const BODY_Y = 760;
   const body = new THREE.Group(); body.position.y = BODY_Y; root.add(body);
 
-  // the main mass: ridged, folded, sagging
-  const coreGeo = displace(new THREE.IcosahedronGeometry(1, 5), 1, 1, 0, (x, y, z) => {
-    const ridge = 1 - Math.abs(fbm3(x * 2.2, y * 2.2, z * 2.2, 4)) * 2;
-    return ridge * 0.12 + fbm3(x * 6, y * 6, z * 6, 2) * 0.04 + Math.max(0, -y) * 0.25 * (1 + noise3(x * 3, 0, z * 3));
-  });
-  coreGeo.scale(270, 190, 230);
-  body.add(new THREE.Mesh(coreGeo, mat));
+  // no great central mass: a hunched, starved giant. A pelvis the legs hang
+  // from, a long spine arching up into a hollow ribcage you can see the stars
+  // through, a drooping neck that lowers the head almost to the ground, and
+  // two arms that hang to its knees.
   const B = new Batch();
-  for (let i = 0; i < 9; i++) { // swollen sacs hanging from the underside
-    const a = i * 2.39, r = 90 + (i * 31) % 110, s = 70 + (i * 23) % 60;
-    B.add(displace(new THREE.IcosahedronGeometry(1, 3), 0.18, 2.5, i * 3.1), i % 3 ? mat : matDark, Math.cos(a) * r, -150 - (i % 3) * 40, Math.sin(a) * r, 0, a, 0, s, s * 1.5, s);
+  const spinePts = [V3(130, -70, 0), V3(70, 90, 0), V3(-20, 240, 0), V3(-150, 320, 0), V3(-290, 270, 0), V3(-400, 110, 0), V3(-450, -120, 0), V3(-455, -240, 0)];
+  const spine = new THREE.CatmullRomCurve3(spinePts);
+  const spineR = (u) => (u < 0.5 ? 62 - u * 40 : 42 - (u - 0.5) * 30) * (1 + Math.sin(u * 90) * 0.06);
+  B.add(organTube(spine, spineR, { radial: 12, segs: 70, noise: 0.12, freq: 5 }), mat);
+  // pelvis: a cradle of bone the stilts hang from
+  B.add(displace(new THREE.IcosahedronGeometry(1, 3), 0.22, 2.2, 3.3), matDark, 110, -60, 0, 0, 0, 0.3, 150, 80, 150);
+  for (const sz of [-1, 1]) B.add(displace(new THREE.IcosahedronGeometry(1, 2), 0.2, 2.5, sz * 2), bone, 120, -10, sz * 95, 0, 0, sz * 0.4, 110, 40, 70);
+  const c = V3(0, 0, 0), tan = V3(0, 0, 0), up = V3(0, 0, 0), side = V3(0, 0, 0);
+  const frame = (u) => { spine.getPointAt(u, c); spine.getTangentAt(u, tan); up.set(0, 1, 0).addScaledVector(tan, -tan.y).normalize(); side.crossVectors(tan, up).normalize(); };
+  // vertebrae and short dorsal spines along the top of the back and neck
+  for (let i = 0; i < 34; i++) {
+    const u = 0.02 + i / 34 * 0.86; frame(u);
+    const r = spineR(u);
+    const top = c.clone().addScaledVector(up, r * 0.9);
+    B.add(displace(new THREE.IcosahedronGeometry(1, 1), 0.2, 3, i), bone, top.x, top.y, top.z, 0, 0, 0, r * 0.45, r * 0.4, r * 0.55);
+    if (i % 2 === 0 && u < 0.6) {
+      const len = 60 + (i * 37) % 90;
+      const tip = top.clone().addScaledVector(up, len).addScaledVector(tan, -len * 0.5);
+      B.add(organTube([top, top.clone().addScaledVector(up, len * 0.6), tip], (k) => 13 * (1 - k) + 0.8, { radial: 5, segs: 8 }), bone);
+    }
   }
-  for (let i = 0; i < 9; i++) { // exposed rib arches over the back
-    const x = -200 + i * 50, span = 220 - Math.abs(i - 4) * 18, hgt = 230 - Math.abs(i - 4) * 20;
-    const pts = [];
-    for (let k = 0; k <= 10; k++) { const a = k / 10 * Math.PI; pts.push(V3(x + Math.sin(a * 2 + i) * 12, Math.sin(a) * hgt + 20, Math.cos(a) * span)); }
-    B.add(organTube(pts, (u) => 14 * (1 - Math.abs(u - 0.5) * 0.7) * Math.min(1, u * 12 + 0.2, (1 - u) * 12 + 0.2), { radial: 7, segs: 26, noise: 0.15 }), bone);
+  // the ribcage: long hollow ribs curving down and forward around nothing
+  for (let i = 0; i < 11; i++) {
+    const u = 0.2 + i / 10 * 0.3; frame(u);
+    const reach = 210 - Math.abs(i - 4) * 14, drop = 330 - Math.abs(i - 5) * 18;
+    for (const sz of [-1, 1]) {
+      const pts = [];
+      for (let k = 0; k <= 9; k++) {
+        const a = k / 9;
+        pts.push(c.clone()
+          .addScaledVector(side, sz * Math.sin(a * Math.PI * 0.85) * reach)
+          .addScaledVector(up, Math.cos(a * Math.PI * 0.8) * 70 - a * drop)
+          .addScaledVector(tan, -a * a * 60 + Math.sin(i * 1.7 + sz) * 10 * a));
+      }
+      B.add(organTube(pts, (k) => 15 * (1 - k * 0.55) * Math.min(1, k * 10 + 0.4), { radial: 6, segs: 22, noise: 0.15 }), bone);
+    }
   }
-  for (let i = 0; i < 16; i++) { // dorsal spines, curved and tapering
-    const a = i * 2.39, r = 60 + (i * 37) % 140;
-    const base = V3(Math.cos(a) * r * 1.1, 150 + (i % 4) * 20, Math.sin(a) * r);
-    const len = 220 + (i * 53) % 260;
-    const bend = V3(Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5).normalize();
-    B.add(organTube([base, base.clone().addScaledVector(bend, len * 0.5).add(V3(0, 0, 30)), base.clone().addScaledVector(bend, len).add(V3(-60, -40, 50))], (u) => 16 * (1 - u) + 0.5, { radial: 6, segs: 12, noise: 0.1 }), bone);
+  // shoulder blades over the hunch, and two arms hanging past the knees
+  for (const sz of [-1, 1]) {
+    B.add(displace(new THREE.IcosahedronGeometry(1, 2), 0.18, 2, sz * 5), matDark, -130, 300, sz * 95, 0.3 * sz, 0, -0.5, 120, 25, 90);
+    const sh = V3(-170, 280, sz * 150), el = V3(-250, -170, sz * 230), wr = V3(-290, -560, sz * 215);
+    B.add(organTube([sh, sh.clone().lerp(el, 0.5).add(V3(-10, 0, sz * 30)), el], (k) => 30 - k * 10, { radial: 8, segs: 18, noise: 0.15 }), mat);
+    B.add(organTube([el, el.clone().lerp(wr, 0.5).add(V3(15, 0, -sz * 10)), wr], (k) => 22 - k * 9, { radial: 8, segs: 18, noise: 0.15 }), mat);
+    B.add(displace(new THREE.IcosahedronGeometry(1, 2), 0.2, 2, sz * 9), bone, el.x, el.y, el.z, 0, 0, 0, 36, 40, 36);
+    for (let f = 0; f < 5; f++) { // fingers longer than buildings, curled
+      const fa = (f / 4 - 0.5) * 1.1;
+      const f0 = wr.clone(), f1 = wr.clone().add(V3(-Math.cos(fa) * 30, -110, sz * Math.sin(fa) * 60)), f2 = wr.clone().add(V3(-Math.cos(fa) * 10 + 30, -210, sz * Math.sin(fa) * 80));
+      B.add(organTube([f0, f1, f2], (k) => 10 * (1 - k * 0.8), { radial: 5, segs: 12 }), f === 4 ? matDark : mat);
+    }
   }
   B.flush(body, { cast: false, receive: false });
 
@@ -649,20 +689,20 @@ export function makeColossus() {
     return organTube(pts, (u) => 0.022 * (1 - u * 0.85) * (1 + Math.sin(u * 40 + k) * 0.12), { radial: 6, segs: 18 });
   });
   const tendrils = [];
-  for (let i = 0; i < 34; i++) {
-    const len = 260 + (i * 71) % 420;
+  for (let i = 0; i < 22; i++) {
+    const len = 200 + (i * 71) % 360;
     const m = new THREE.Mesh(tenGeos[i % 4], i % 3 ? mat : matDark);
     m.scale.setScalar(len);
-    const a = i * 2.39, r = 40 + (i * 13) % 200;
-    m.position.set(Math.cos(a) * r * 1.1, -120, Math.sin(a) * r);
+    const a = i * 2.39, r = 120 + (i * 13) % 90;
+    m.position.set(-40 + Math.cos(a) * 140, -90 + (i % 3) * 30, Math.sin(a) * r);
     body.add(m);
     tendrils.push({ m, ph: i * 0.7 });
   }
   // photophores: faint pale lights strung along the underside
   const N = 260, ppos = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) {
-    const a = Math.random() * Math.PI * 2, r = Math.random() * 240;
-    ppos.set([Math.cos(a) * r, -100 - Math.random() * 260, Math.sin(a) * r * 0.9], i * 3);
+    const a = Math.random() * Math.PI * 2, r = Math.random() * 150;
+    ppos.set([-40 + Math.cos(a) * r, 220 - Math.random() * 300, Math.sin(a) * r], i * 3);
   }
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(ppos, 3));
   const lights = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xbfe6ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.7 }));

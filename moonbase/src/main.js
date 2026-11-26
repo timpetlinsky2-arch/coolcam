@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { VHS, PhotoCapture } from './vhs.js';
 import { AudioEngine } from './audio.js';
 import { buildWorld, terrainHeight, setLayer } from './world.js';
+import { displace } from './kit.js';
 import { makeCrawler, animateCrawler, makeColossus, makeShip, makeAstronaut, SHADOW_SKIN, GHOST_SKIN } from './creatures.js';
 import { DAYS, TASK_LABELS, INTRO_TEXT, ENDING_LINES, CINE_RADIO, RELIEF_DAYS, garble, MIMIC_FIRST, MIMIC_LINES, MIMIC_SEEN, MIMIC_THANKS, NIGHT_OBJ } from './story.js';
 
@@ -105,26 +106,127 @@ const G_FIELD = []; for (let i = 0; i < 18; i++) {
 }
 const G_HAB = []; for (let i = 0; i < 4; i++) { const o = ghost(i % 2 === 0, 1); groundAt(o, 8.2 + (i % 2) * 1.5, -3 + i * 2.2); faceTo(o, 14, 9); G_HAB.push(o); }
 const G_EYE = new THREE.Group();
+// An eye pressed against camera 4's lens, painted in layers: wet bloodshot
+// sclera, a fibrous iris that darts and dilates, then the grey creased skin
+// of the lids over it, which blinks. Too close to focus, as a real one would be.
+const EYE = {};
 {
-  // bloodshot, wet, far too big
-  const veins = document.createElement('canvas'); veins.width = 256; veins.height = 128;
-  { const c = veins.getContext('2d'); c.fillStyle = '#d8d0b4'; c.fillRect(0, 0, 256, 128);
-    for (let k = 0; k < 40; k++) { c.strokeStyle = `rgba(${120 + Math.random() * 60},20,20,${0.3 + Math.random() * 0.5})`; c.lineWidth = 0.5 + Math.random() * 1.5;
-      let x = Math.random() * 256, y = 128; c.beginPath(); c.moveTo(x, y);
-      for (let i = 0; i < 18; i++) { x += (Math.random() - 0.5) * 14; y -= 3 + Math.random() * 4; c.lineTo(x, y); } c.stroke(); } }
-  const vtex = new THREE.CanvasTexture(veins); vtex.colorSpace = THREE.SRGBColorSpace;
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 24, 16), new THREE.MeshBasicMaterial({ map: vtex }));
-  ball.rotation.x = -Math.PI / 2; // texture's red end faces the camera
-  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), new THREE.MeshBasicMaterial({ color: 0x6a5a20 }));
-  iris.position.z = 0.7; iris.scale.z = 0.42;
-  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), new THREE.MeshBasicMaterial({ color: 0x000000 }));
-  pupil.position.z = 0.86; pupil.scale.set(0.32, 1.25, 0.3);
-  G_EYE.add(ball, iris, pupil);
+  const mk = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  let es = 9137; const R = () => { es = (es * 16807) % 2147483647; return es / 2147483647; };
+  const vein = (c, x, y, a, len, wd, depth) => {
+    c.lineWidth = wd; c.beginPath(); c.moveTo(x, y);
+    for (let i = 0; i < len; i++) {
+      a += (R() - 0.5) * 0.5; x += Math.cos(a) * 5; y += Math.sin(a) * 5; c.lineTo(x, y);
+      if (depth < 3 && R() < 0.09) { c.stroke(); vein(c, x, y, a + (R() - 0.5) * 1.8, len * 0.5, wd * 0.6, depth + 1); c.beginPath(); c.moveTo(x, y); }
+    }
+    c.stroke();
+  };
+  // sclera: yellowed, wet, shadowed toward the corners, veins crawling in from the edges
+  const sclera = mk(1024, 512, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, w * 0.55);
+    g.addColorStop(0, '#e6dcc4'); g.addColorStop(0.6, '#c9b896'); g.addColorStop(1, '#6a5240');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    for (let k = 0; k < 900; k++) { c.fillStyle = `rgba(${120 + R() * 60},${90 + R() * 40},${70 + R() * 30},${R() * 0.06})`; c.beginPath(); c.arc(R() * w, R() * h, 4 + R() * 30, 0, 7); c.fill(); }
+    for (let k = 0; k < 70; k++) {
+      const side = R() < 0.5 ? 0 : w, x = side + (side ? -1 : 1) * R() * 120, y = R() * h;
+      const a = Math.atan2(h / 2 - y, w / 2 - x) + (R() - 0.5) * 0.8;
+      c.strokeStyle = `rgba(${130 + R() * 70},${10 + R() * 25},${15 + R() * 20},${0.35 + R() * 0.5})`;
+      vein(c, x, y, a, 30 + R() * 50, 1 + R() * 3.5, 0);
+    }
+    c.filter = 'blur(1.5px)'; c.drawImage(c.canvas, 0, 0); c.filter = 'none';
+  });
+  // iris: radial fibres, crypts, a dark limbal ring, collarette, and a pupil drawn separately
+  const iris = mk(512, 512, (c, w, h) => {
+    const cx = w / 2, cy = h / 2, R0 = w / 2 - 4;
+    c.clearRect(0, 0, w, h);
+    const g = c.createRadialGradient(cx, cy, 30, cx, cy, R0);
+    g.addColorStop(0, '#2c2210'); g.addColorStop(0.3, '#7a6428'); g.addColorStop(0.65, '#a08840'); g.addColorStop(0.9, '#5a4a20'); g.addColorStop(1, '#140f06');
+    c.fillStyle = g; c.beginPath(); c.arc(cx, cy, R0, 0, 7); c.fill();
+    for (let k = 0; k < 1400; k++) {
+      const a = R() * Math.PI * 2, r0 = 40 + R() * 60, r1 = r0 + 60 + R() * (R0 - r0 - 60);
+      c.strokeStyle = R() < 0.5 ? `rgba(230,200,120,${R() * 0.25})` : `rgba(20,12,4,${R() * 0.35})`;
+      c.lineWidth = 0.6 + R() * 1.6; c.beginPath();
+      c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      const b = a + (R() - 0.5) * 0.08;
+      c.quadraticCurveTo(cx + Math.cos(a + 0.03) * (r0 + r1) / 2, cy + Math.sin(a + 0.03) * (r0 + r1) / 2, cx + Math.cos(b) * r1, cy + Math.sin(b) * r1); c.stroke();
+    }
+    for (let k = 0; k < 60; k++) { // crypts: little dark pits
+      const a = R() * 7, r = 80 + R() * 120;
+      c.fillStyle = `rgba(10,6,2,${0.3 + R() * 0.4})`; c.beginPath(); c.ellipse(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 3 + R() * 8, 2 + R() * 4, a, 0, 7); c.fill();
+    }
+    c.strokeStyle = 'rgba(200,170,90,0.35)'; c.lineWidth = 6; c.beginPath();
+    for (let i = 0; i <= 64; i++) { const a = i / 64 * Math.PI * 2, r = 92 + Math.sin(a * 9) * 8 + R() * 4; c[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r); } c.stroke();
+    c.lineWidth = 14; c.strokeStyle = 'rgba(8,5,2,0.85)'; c.beginPath(); c.arc(cx, cy, R0 - 7, 0, 7); c.stroke();
+  });
+  const pupilT = mk(256, 256, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, '#000'); g.addColorStop(0.8, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  });
+  // skin: creased, grey, pores; the eye opening is cut out, with a wet rim
+  const skinCanvas = (lidOnly) => mk(1024, 512, (c, w, h) => {
+    c.fillStyle = '#6e665c'; c.fillRect(0, 0, w, h);
+    for (let k = 0; k < 60; k++) { // mottling: blotches, bruising, broken capillaries
+      const x = R() * w, y = R() * h, r = 20 + R() * 120, g = c.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, R() < 0.5 ? `rgba(40,30,26,${R() * 0.25})` : `rgba(150,140,125,${R() * 0.18})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let k = 0; k < 4000; k++) { c.fillStyle = `rgba(${R() < 0.5 ? '20,16,12' : '170,160,145'},${R() * 0.12})`; c.fillRect(R() * w, R() * h, 2 + R() * 3, 2 + R() * 3); }
+    // creases that follow the curve of the lids
+    for (let k = 0; k < 46; k++) {
+      const up = k % 2 ? -1 : 1, off = 30 + R() * 200;
+      c.strokeStyle = `rgba(25,18,14,${0.1 + R() * 0.16})`; c.lineWidth = 2 + R() * 5;
+      c.beginPath(); const x0 = R() * 300, x1 = w - R() * 300;
+      c.moveTo(x0, h / 2 + up * off);
+      c.quadraticCurveTo(w / 2 + (R() - 0.5) * 100, h / 2 + up * (off + 80 + R() * 60), x1, h / 2 + up * off * (0.8 + R() * 0.4)); c.stroke();
+      c.strokeStyle = `rgba(190,180,165,${R() * 0.18})`; c.lineWidth = 1; c.stroke();
+    }
+    if (lidOnly) return;
+    // the opening
+    const path = () => { c.beginPath(); c.moveTo(90, h / 2 + 10); c.bezierCurveTo(330, 40, 700, 50, 940, h / 2 - 20); c.bezierCurveTo(700, h - 50, 330, h - 60, 90, h / 2 + 10); };
+    c.save(); path(); c.lineWidth = 30; c.strokeStyle = 'rgba(80,30,28,0.9)'; c.stroke(); // raw pink-red rim
+    c.lineWidth = 10; c.strokeStyle = 'rgba(210,190,170,0.6)'; c.stroke(); // wet waterline catching light
+    c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; path(); c.fill(); c.restore();
+    // shadow cast by the lid onto the eye
+    c.save(); path(); c.clip(); c.globalCompositeOperation = 'source-over';
+    const sh = c.createLinearGradient(0, 40, 0, 220); sh.addColorStop(0, 'rgba(0,0,0,0.85)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sh; c.fillRect(0, 0, w, h); c.restore();
+    const vg = c.createRadialGradient(w / 2, h / 2, h * 0.35, w / 2, h / 2, w * 0.55);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.85)');
+    c.globalCompositeOperation = 'source-atop'; c.fillStyle = vg; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'source-over';
+    c.filter = 'blur(1.5px)'; c.drawImage(c.canvas, 0, 0); c.filter = 'none';
+  });
+  const W2 = 4.6, H2 = 2.3;
+  const plane = (tex, w, h, z, transparent = true) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent, depthWrite: false, fog: false })); m.position.z = z; G_EYE.add(m); return m; };
+  plane(sclera, W2 * 0.92, H2 * 0.9, 0, false);
+  EYE.iris = plane(iris, 1.35, 1.35, 0.01);
+  EYE.pupil = plane(pupilT, 0.5, 0.5, 0.02);
+  // a wet highlight that stays put while the iris moves under it
+  const hl = mk(128, 128, (c, w, h) => { const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.3, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); });
+  EYE.hl = plane(hl, 0.45, 0.3, 0.03); EYE.hl.position.set(-0.35, 0.28, 0.03); EYE.hl.material.blending = THREE.AdditiveBlending;
+  EYE.skin = plane(skinCanvas(false), W2, H2, 0.04);
+  EYE.lid = plane(skinCanvas(true), W2, H2 * 0.62, 0.05);
+  EYE.lid.material.transparent = false; EYE.lid.position.y = H2;
+  EYE.look = new THREE.Vector2(); EYE.to = new THREE.Vector2(); EYE.next = 0; EYE.dil = 1; EYE.blinkAt = 2;
   const c4 = W.secCams[3].cam;
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(c4.quaternion);
-  G_EYE.position.copy(c4.position).addScaledVector(fwd, 1.6);
-  G_EYE.lookAt(c4.position);
+  G_EYE.position.copy(c4.position).addScaledVector(fwd, 1.25);
+  G_EYE.quaternion.copy(c4.quaternion);
   setLayer(G_EYE, 1); G_EYE.visible = false; scene.add(G_EYE);
+}
+function updateEye(dt, t) {
+  if (!G_EYE.visible) return;
+  // saccades: it jumps between fixations, then settles on the lens
+  if (t > EYE.next) { EYE.next = t + 0.3 + Math.random() * 1.1; EYE.to.set((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.25); if (Math.random() < 0.35) EYE.to.set(0, 0); }
+  EYE.look.lerp(EYE.to, Math.min(1, dt * 25));
+  EYE.iris.position.set(EYE.look.x, EYE.look.y, 0.01);
+  EYE.dil += ((0.75 + Math.sin(t * 0.7) * 0.25 + (EYE.look.lengthSq() < 0.01 ? 0.35 : 0)) - EYE.dil) * Math.min(1, dt * 2);
+  EYE.pupil.position.set(EYE.look.x, EYE.look.y, 0.02); EYE.pupil.scale.set(EYE.dil * 0.75, EYE.dil * 1.15, 1);
+  // blinks: the lid drops over it and lifts again, wet
+  const bt = t - EYE.blinkAt;
+  if (bt > 0.32) { EYE.blinkAt = t + 2 + Math.random() * 3.5; }
+  const k = bt > 0 && bt < 0.32 ? Math.sin(bt / 0.32 * Math.PI) : 0;
+  EYE.lid.position.y = 2.3 * (0.81 - k * 0.76);
 }
 const avatar = makeAstronaut();
 setLayer(avatar, 1); scene.add(avatar);
@@ -476,7 +578,7 @@ const INTS = [
   { id: 'dish', inside: false, pos: V(W.DISH.x, 1.3, W.DISH.z), r: 2.8, label: () => hasOpen('repair_dish') ? 'REALIGN COMMS DISH' : null, hold: () => 3,
     use: () => { completeTask('repair_dish'); say(DAYS[4].dish.replace('\n', ' '), 6); applyDayState(); setTimeout(runnerEvent, 7000); } },
   { id: 'gen', inside: false, pos: V(W.GEN.x, 1.2, W.GEN.z + 1.3), r: 3.0, pressure: true, label: () => hasOpen('repair_gen') ? 'RESTORE POWER — DON\'T LET GO' : null, hold: () => 14,
-    use: () => { completeTask('repair_gen'); say(DAYS[6].gen.replace('\n', ' '), 6); applyDayState(); audio.thud(80, 0.5); } },
+    use: () => { completeTask('repair_gen'); say(DAYS[6].gen.replace('\n', ' '), 6); applyDayState(); audio.thud(80, 0.5); startChase('gen'); } },
   { id: 'beacon', inside: false, pos: V(W.BEACON.x, 1.2, W.BEACON.z), r: 3.0, pressure: true, label: () => hasOpen('beacon') ? 'LIGHT LANDING BEACON — DON\'T LET GO' : null, hold: () => 9,
     use: () => { completeTask('beacon'); startCinematic(); } },
 ];
@@ -586,7 +688,8 @@ function collectSample() {
   site.group.visible = false;
   const msg = { 1: 'Sample bagged. Back to the microscope.', 2: 'The rock glitters. Bagged it.', 3: 'The rock is warm through my glove.', 4: 'The rock... flinched when I cut it.' }[G.day];
   say(msg, 4);
-  if (G.day >= 3) { G.glitch = 0.4; audio.whisper(); }
+  if (G.day >= 3 && G.day !== 4) { G.glitch = 0.4; audio.whisper(); }
+  if (G.day === 4) startChase('site');
 }
 
 function takePhoto(id) {
@@ -935,7 +1038,12 @@ function die() {
   useUp(); hush();
   audio.staticBurst(2.5, 0.25);
   G.deaths = (G.deaths || 0) + 1;
-  showScreen('clear', `<div class="osd big">◀◀ REWIND</div><div class="osd mid warn">SIGNAL LOST</div><div class="osd mid">${dateStr(G.day)} — AM 7:05</div>`);
+  showScreen('clear', `<div class="osd big">◀◀ REWIND</div><div class="osd mid warn">SIGNAL LOST</div><div class="osd mid">${G.chaseCk ? 'ONE MINUTE EARLIER' : dateStr(G.day) + ' — AM 7:05'}</div>`);
+  if (G.chaseCk) {
+    const ck = G.chaseCk; G.chase = null;
+    setTimeout(() => { hideScreen(); ck(); G.glitch = 1.1; say('Again. Don\'t stop. Don\'t look back.', 3.5, true); }, 2600);
+    return;
+  }
   setTimeout(() => {
     hideScreen();
     beginDay(G.day);
@@ -999,7 +1107,7 @@ function updateCreatures(dt, t) {
       }
     } else if (c.mode === 'hunt') {
       c.obj.visible = true;
-      if (P.inside || G.mode !== 'play') {
+      if (P.inside || G.mode !== 'play' || G.chase) {
         // loiter around the hab, staring at it
         const hx = c.home.x - c.pos.x, hz = c.home.z - c.pos.z, hd = Math.hypot(hx, hz);
         if (hd > 0.5) { c.pos.x += hx / hd * 2 * dt; c.pos.z += hz / hd * 2 * dt; moving = true; }
@@ -1225,7 +1333,7 @@ function updateScares(dt, t) {
 const glimpse = crawlers[8];
 const WINDOW_POS = V(7.2, 1.7, 0);
 function startBeat(opts) {
-  if (G.beat || G.scare) return false;
+  if (G.beat || G.scare || G.chase) return false;
   G.beat = { t: 0, dur: 20, cue: 'hull', phase: 'build', nextCue: 1.2, pan: Math.random() < 0.5 ? -1 : 1, silence: 1.1 + Math.random() * 1.4, ...opts };
   return true;
 }
@@ -1478,6 +1586,7 @@ function exitCams() {
 // -------------------------------------------------------- ambient events ----
 function ambientEvent() {
   const d = G.day;
+  if (G.chase) return;
   const pool = [];
   if (d >= 2) pool.push('knock');
   if (d >= 3) pool.push('flicker', 'whisper');
@@ -1720,7 +1829,7 @@ function updatePlayer(dt) {
   if (keys.KeyD || keys.ArrowRight) mx += 1;
   const mag = Math.min(1, Math.hypot(mx, mz));
   if (mag > 0.01) { const n = Math.hypot(mx, mz); mx = mx / n * mag; mz = mz / n * mag; }
-  const run = keys.ShiftLeft || keys.ShiftRight;
+  const run = keys.ShiftLeft || keys.ShiftRight || (isTouch && mag > 0.92) || (!!G.chase && mag > 0.5);
   const base = P.inside ? 3.2 : 4.3;
   // some things only work if you stand still: holds, exposures, hiding, the airlock
   const holding = input.useHeld && promptTarget && promptTarget.it.hold && promptTarget.it.hold() > 0;
@@ -1921,7 +2030,7 @@ function updateVHS(dt, t) {
   vhs.uniforms.uFlash.value = G.flashA;
   vhs.uniforms.uRewind.value = G.mode === 'dead' ? 1 : G.jumpT > 0 ? 0.8 : 0;
   if (G.jumpT > 0 && G.mode !== 'cine') vhs.uniforms.uNoise.value = Math.max(vhs.uniforms.uNoise.value, 0.35);
-  updateFaces();
+  updateFaces(); updateEye(dt, t);
   vhs.uniforms.uRed.value = (G.day === 5 && !G.done.has('patch_hull') && P.inside) || (G.powerOut && P.inside) ? 0.06 + 0.06 * Math.sin(t * 4) : 0;
 }
 
@@ -2051,30 +2160,60 @@ function drawVisor() {
   vctx.clearRect(0, 0, w, h);
   let seed = 4242 + G.day * 7;
   const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const s = Math.min(w, h);
-  for (let c = 0; c < n; c++) {
-    // impacts land toward the edges, never dead centre
-    const a = R() * Math.PI * 2, rr = 0.25 + R() * 0.22;
-    const cx = w / 2 + Math.cos(a) * rr * w, cy = h / 2 + Math.sin(a) * rr * h;
-    vctx.fillStyle = 'rgba(255,255,255,0.35)'; vctx.beginPath(); vctx.arc(cx, cy, 3 + R() * 4, 0, 7); vctx.fill();
-    const arms = 6 + Math.floor(R() * 6);
-    const walk = (x, y, ang, len, width, depth) => {
-      vctx.beginPath(); vctx.moveTo(x, y);
-      const steps = 6 + Math.floor(R() * 6);
-      for (let i = 0; i < steps; i++) {
-        ang += (R() - 0.5) * 0.5; x += Math.cos(ang) * len / steps; y += Math.sin(ang) * len / steps;
-        vctx.lineTo(x, y);
-        if (depth < 2 && R() < 0.18) { vctx.stroke(); walk(x, y, ang + (R() - 0.5) * 1.6, len * 0.45, width * 0.7, depth + 1); vctx.beginPath(); vctx.moveTo(x, y); }
-      }
-      vctx.lineWidth = width; vctx.stroke();
-    };
+  const s = Math.min(w, h), c = vctx;
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  // a crack in a polycarbonate visor: thin, straight-ish fractures catching
+  // the light, a dark refracted edge beside each, concentric rings between
+  // the radials, and a crushed, frosted pit where it hit
+  const line = (pts, bright) => {
+    c.beginPath(); pts.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x + 0.8, y + 0.8));
+    c.strokeStyle = 'rgba(0,0,0,0.4)'; c.lineWidth = 1.4; c.stroke();
+    c.beginPath(); pts.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x, y));
+    c.strokeStyle = `rgba(235,242,250,${bright})`; c.lineWidth = 0.9; c.stroke();
+    if (bright > 0.6) { c.shadowColor = 'rgba(220,235,255,0.8)'; c.shadowBlur = 6; c.strokeStyle = `rgba(255,255,255,${bright * 0.5})`; c.lineWidth = 0.6; c.stroke(); c.shadowBlur = 0; }
+  };
+  for (let k = 0; k < n; k++) {
+    const a0 = R() * Math.PI * 2, rr = 0.22 + R() * 0.24;
+    const cx = w / 2 + Math.cos(a0) * rr * w, cy = h / 2 + Math.sin(a0) * rr * h;
+    const size = s * (0.12 + R() * 0.2);
+    // the radial fractures
+    const arms = 7 + Math.floor(R() * 7), rad = [];
     for (let i = 0; i < arms; i++) {
-      const ang = i / arms * Math.PI * 2 + R() * 0.4, len = s * (0.08 + R() * 0.22);
-      vctx.strokeStyle = 'rgba(0,0,0,0.45)'; walk(cx + 1, cy + 1, ang, len, 2.2, 1);
-      vctx.strokeStyle = 'rgba(235,240,245,0.55)'; walk(cx, cy, ang, len, 1.2, 0);
+      let a = i / arms * Math.PI * 2 + (R() - 0.5) * 0.5, x = cx, y = cy;
+      const L = size * (0.4 + R() * 0.8), pts = [[x, y]], steps = 5 + Math.floor(R() * 5);
+      for (let j = 0; j < steps; j++) {
+        a += (R() - 0.5) * 0.22; const d = L / steps * (0.7 + R() * 0.6);
+        x += Math.cos(a) * d; y += Math.sin(a) * d; pts.push([x, y]);
+        if (R() < 0.15 && j > 1) { // a short side branch
+          const ba = a + (R() < 0.5 ? 1 : -1) * (0.4 + R() * 0.5); const bl = L * (0.15 + R() * 0.2);
+          line([[x, y], [x + Math.cos(ba) * bl * 0.6, y + Math.sin(ba) * bl * 0.6], [x + Math.cos(ba + 0.1) * bl, y + Math.sin(ba + 0.1) * bl]], 0.35);
+        }
+      }
+      rad.push({ a: Math.atan2(pts[1][1] - cy, pts[1][0] - cx), L });
+      line(pts, 0.45 + R() * 0.45);
     }
-    vctx.strokeStyle = 'rgba(235,240,245,0.3)'; vctx.lineWidth = 1;
-    for (let k = 0; k < 2; k++) { vctx.beginPath(); vctx.arc(cx, cy, s * (0.025 + k * 0.03 + R() * 0.02), R() * 6, R() * 6 + 2.5); vctx.stroke(); }
+    rad.sort((p, q) => p.a - q.a);
+    // concentric rings joining neighbouring radials, bowed outward
+    const rings = 2 + Math.floor(R() * 3);
+    for (let r = 0; r < rings; r++) {
+      const rd = size * (0.08 + r * 0.11 + R() * 0.05);
+      for (let i = 0; i < rad.length; i++) {
+        const A = rad[i], B = rad[(i + 1) % rad.length];
+        if (R() < 0.35 || rd > Math.min(A.L, B.L) * 0.9) continue;
+        let da = B.a - A.a; if (da < 0) da += Math.PI * 2;
+        const r1 = rd * (0.85 + R() * 0.3), r2 = rd * (0.85 + R() * 0.3), am = A.a + da / 2, rm = rd * (1.05 + R() * 0.12);
+        line([[cx + Math.cos(A.a) * r1, cy + Math.sin(A.a) * r1], [cx + Math.cos(am) * rm, cy + Math.sin(am) * rm], [cx + Math.cos(A.a + da) * r2, cy + Math.sin(A.a + da) * r2]], 0.3 + R() * 0.35);
+      }
+    }
+    // crushed pit: frosted halo and tiny spalled chips
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, s * 0.03);
+    g.addColorStop(0, 'rgba(230,236,242,0.5)'); g.addColorStop(1, 'rgba(230,236,242,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(cx, cy, s * 0.03, 0, 7); c.fill();
+    for (let j = 0; j < 40; j++) {
+      const a = R() * 7, d = R() ** 2 * s * 0.022, r = 0.8 + R() * 2.4;
+      c.fillStyle = `rgba(245,248,252,${0.2 + R() * 0.5})`; c.beginPath();
+      c.moveTo(cx + Math.cos(a) * d + r, cy + Math.sin(a) * d); c.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d + r); c.lineTo(cx + Math.cos(a) * d - r * 0.7, cy + Math.sin(a) * d - r * 0.4); c.fill();
+    }
   }
 }
 function updateVisor(dt, t) {
@@ -2184,20 +2323,69 @@ function drawCamScratch(i) {
   if (!on) return;
   const w = cv.width = innerWidth, h = cv.height = innerHeight, ctx = cv.getContext('2d');
   ctx.clearRect(0, 0, w, h);
-  let seed = 77 + i * 13;
+  let seed = 77 + i * 13 + G.day * 5;
   const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const S = Math.min(w, h);
+  // grime and smears on the dome: whatever dragged across it was wet
+  for (let k = 0; k < 14; k++) {
+    const x = R() * w, y = R() * h, r = S * (0.05 + R() * 0.18);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(200,205,195,${0.04 + R() * 0.06})`); g.addColorStop(1, 'rgba(200,205,195,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let k = 0; k < 160; k++) { ctx.fillStyle = `rgba(220,225,215,${R() * 0.25})`; ctx.beginPath(); ctx.arc(R() * w, R() * h, 0.5 + R() * 1.6, 0, 7); ctx.fill(); }
+  // hairline scuffs
+  ctx.lineCap = 'round';
+  for (let k = 0; k < 70; k++) {
+    const x = R() * w, y = R() * h, a = R() * Math.PI, l = S * (0.02 + R() * 0.12);
+    ctx.strokeStyle = `rgba(230,235,228,${0.05 + R() * 0.12})`; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + (R() - 0.5) * 8, y + Math.sin(a) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
+  }
+  // claw gouges: four tapered, frayed furrows cut into the plastic. The cut
+  // edges scatter light (bright), the furrow floor is shadowed (dark).
+  const gouge = (pts, wmax) => {
+    const n = pts.length;
+    for (const pass of [0, 1, 2]) {
+      for (let j = 1; j < n; j++) {
+        const u = j / (n - 1), taper = Math.sin(Math.min(1, u * 1.15) * Math.PI) ** 0.6;
+        const wd = wmax * taper * (0.7 + 0.3 * Math.sin(j * 1.7));
+        const [x0, y0] = pts[j - 1], [x1, y1] = pts[j];
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+        if (pass === 0) { ctx.shadowColor = 'rgba(235,240,230,0.5)'; ctx.shadowBlur = 10; ctx.strokeStyle = 'rgba(220,226,218,0.16)'; ctx.lineWidth = wd * 2.4; }
+        else if (pass === 1) { ctx.shadowBlur = 0; ctx.strokeStyle = `rgba(238,242,235,${0.35 + 0.3 * taper})`; ctx.lineWidth = wd; }
+        else { ctx.strokeStyle = 'rgba(10,12,10,0.45)'; ctx.lineWidth = Math.max(0.6, wd * 0.35); ctx.translate(wd * 0.25, 0); }
+        ctx.stroke();
+        if (pass === 2) ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
+    }
+    // chips torn out along the edges and fibres dragged off the furrow
+    for (let j = 1; j < n - 1; j++) {
+      if (R() < 0.45) {
+        const [x, y] = pts[j], a = R() * 7, r = 1 + R() * wmax * 0.6;
+        ctx.fillStyle = `rgba(240,244,238,${0.25 + R() * 0.4})`; ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); ctx.lineTo(x + Math.cos(a + 2) * r * 0.6, y + Math.sin(a + 2) * r * 0.6); ctx.lineTo(x + Math.cos(a + 4) * r, y + Math.sin(a + 4) * r); ctx.fill();
+      }
+      if (R() < 0.2) {
+        const [x, y] = pts[j], a = Math.atan2(pts[j + 1][1] - y, pts[j + 1][0] - x) + (R() < 0.5 ? 1 : -1) * (0.3 + R() * 0.4), l = 6 + R() * 22;
+        ctx.strokeStyle = 'rgba(230,235,228,0.25)'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
+      }
+    }
+  };
   const sets = G.day >= 6 ? 3 : G.day === 5 ? 2 : 1;
   for (let k = 0; k < sets; k++) {
-    const x0 = w * (0.15 + R() * 0.6), y0 = h * (0.05 + R() * 0.3), ang = 1.1 + R() * 0.6, len = h * (0.5 + R() * 0.4);
+    const x0 = w * (0.1 + R() * 0.7), y0 = h * (-0.05 + R() * 0.3), ang = 1.0 + R() * 0.8, len = h * (0.55 + R() * 0.45), curve = (R() - 0.5) * 0.5;
+    const spread = S * (0.022 + R() * 0.012);
     for (let f = 0; f < 4; f++) {
-      const ox = f * w * 0.028, oy = f * h * 0.01;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 7;
-      ctx.beginPath(); ctx.moveTo(x0 + ox, y0 + oy); ctx.quadraticCurveTo(x0 + ox + Math.cos(ang) * len * 0.5 + 18, y0 + oy + Math.sin(ang) * len * 0.5, x0 + ox + Math.cos(ang) * len, y0 + oy + Math.sin(ang) * len); ctx.stroke();
-      ctx.strokeStyle = 'rgba(220,230,220,0.45)'; ctx.lineWidth = 2;
-      ctx.stroke();
+      const pts = [], ox = Math.cos(ang + Math.PI / 2) * spread * f, oy = Math.sin(ang + Math.PI / 2) * spread * f;
+      const l = len * (0.75 + R() * 0.3) * (f === 3 ? 0.7 : 1), st = R() * 0.08 * len;
+      for (let j = 0; j <= 28; j++) {
+        const u = j / 28, a = ang + curve * u;
+        pts.push([x0 + ox + Math.cos(a) * (st + u * l) + (R() - 0.5) * 1.2, y0 + oy + Math.sin(a) * (st + u * l) + (R() - 0.5) * 1.2]);
+      }
+      gouge(pts, (3 + R() * 3) * (S / 700));
     }
   }
+  ctx.shadowBlur = 0;
 }
 
 // ----------------------------------------------------------- sightings ----
@@ -2205,6 +2393,7 @@ function drawCamScratch(i) {
 const floodFig = makeCrawler(true); floodFig.scale.setScalar(0.85); floodFig.visible = false; scene.add(floodFig);
 function updateSightings(dt, t) {
   const d = G.day;
+  if (G.chase) { floodFig.visible = false; return; }
   // day 4: the first time you step out, it is standing in the floodlight's pool
   if (d === 4 && !P.inside && G.mode === 'play' && !G.oneShot.floodDone) {
     if (!G.flood) {
@@ -2460,9 +2649,84 @@ function openOuterDoor() {
 
 // ======================================================== SEQUENCE: hide ====
 const HIDE_SPOTS = {
-  locker: { pos: V(-3.75, 0, -3.45), y: 1.62, yaw: Math.PI, sniff: V(-3.7, 0, -2.45) },
-  bunk: { pos: V(-5.05, 0, -3.2), y: 0.95, yaw: Math.PI, sniff: V(-5.1, 0, -2.2) },
+  locker: { pos: V(-3.75, 0, -3.57), y: 1.63, yaw: Math.PI, sniff: V(-3.7, 0, -1.95), press: V(-3.74, 0, -2.3) },
+  bunk: { pos: V(-5.05, 0, -3.2), y: 0.95, yaw: Math.PI, sniff: V(-5.1, 0, -1.7), press: V(-5.07, 0, -1.95) },
 };
+// ---- the inside of the locker: you look out through the door's louvres ----
+const HIDE3D = {};
+{
+  const L = new THREE.Group(); L.visible = false; scene.add(L);
+  const steel = new THREE.MeshLambertMaterial({ color: 0x4a4d50 });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1e2022 });
+  const X0 = -4.03, X1 = -3.47, ZD = -3.305, ZB = -3.74;
+  const box = (w, h, d, x, y, z, m = steel, parent = L) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); parent.add(b); return b; };
+  // the door, with a band of louvres at eye level
+  const door = new THREE.Group(); L.add(door);
+  const VY0 = 1.47, VY1 = 1.8, VX0 = -3.95, VX1 = -3.55;
+  box(X1 - X0, VY0, 0.012, (X0 + X1) / 2, VY0 / 2, ZD, steel, door);
+  box(X1 - X0, 2.08 - VY1, 0.012, (X0 + X1) / 2, (VY1 + 2.08) / 2, ZD, steel, door);
+  box(VX0 - X0, VY1 - VY0, 0.012, (X0 + VX0) / 2, (VY0 + VY1) / 2, ZD, steel, door);
+  box(X1 - VX1, VY1 - VY0, 0.012, (VX1 + X1) / 2, (VY0 + VY1) / 2, ZD, steel, door);
+  // pressed-steel slats, angled down and out
+  for (let y = VY0 + 0.012; y < VY1; y += 0.034) {
+    const sl = box(VX1 - VX0, 0.0025, 0.032, (VX0 + VX1) / 2, y, ZD + 0.004, steel, door);
+    sl.rotation.x = -0.75;
+  }
+  // inner stiffener, hinge side and the latch rod
+  box(0.025, 2.0, 0.02, X0 + 0.04, 1.02, ZD - 0.015, dark, door);
+  box(0.012, 1.9, 0.012, X1 - 0.05, 1.0, ZD - 0.02, steel, door);
+  box(0.06, 0.05, 0.03, X1 - 0.05, 1.12, ZD - 0.03, dark, door);
+  // walls, a shelf above your head, a hook and a jacket hanging against your shoulder
+  box(0.01, 2.1, ZD - ZB, X0 + 0.005, 1.05, (ZD + ZB) / 2, dark);
+  box(0.01, 2.1, ZD - ZB, X1 - 0.005, 1.05, (ZD + ZB) / 2, dark);
+  box(X1 - X0, 0.01, ZD - ZB, (X0 + X1) / 2, 1.92, (ZD + ZB) / 2, steel);
+  box(X1 - X0, 2.1, 0.01, (X0 + X1) / 2, 1.05, ZB + 0.005, dark);
+  const cloth = new THREE.MeshLambertMaterial({ color: 0x3c4a3a });
+  const jacket = new THREE.Mesh(displace(new THREE.BoxGeometry(0.16, 0.75, 0.22, 4, 10, 4), 0.025, 6, 3), cloth);
+  jacket.position.set(X0 + 0.1, 1.42, -3.45); jacket.rotation.z = 0.06; L.add(jacket);
+  box(0.03, 0.03, 0.05, X0 + 0.04, 1.82, -3.45, dark);
+  HIDE3D.locker = L; HIDE3D.door = door;
+  // the emergency strip at floor level: the only light on whatever comes to the door
+  HIDE3D.floor = new THREE.PointLight(0xff6a50, 0, 3.2, 1.6); scene.add(HIDE3D.floor);
+
+  // ---- the bunk: lying behind the curtain, watching through the gap ----
+  const B = new THREE.Group(); B.visible = false; scene.add(B);
+  const fab = new THREE.MeshLambertMaterial({ color: 0x2d3648, side: THREE.DoubleSide });
+  const curtain = (w) => {
+    const g = new THREE.PlaneGeometry(w, 1.45, Math.round(w * 30), 10);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i);
+      p.setZ(i, Math.sin(x * 38) * 0.022 + Math.sin(x * 11 + 1) * 0.015 + (y < -0.5 ? Math.sin(x * 60) * 0.006 : 0));
+    }
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, fab);
+  };
+  const cl = curtain(1.45), cr = curtain(0.8);
+  cl.position.set(-5.85, 1.33, -2.72); cr.position.set(-4.58, 1.33, -2.72);
+  B.add(cl, cr);
+  HIDE3D.bunk = B; HIDE3D.cl = cl; HIDE3D.cr = cr;
+}
+function updateHide3D(dt, t) {
+  const H = G.hide;
+  HIDE3D.locker.visible = !!H && H.spot === 'locker';
+  HIDE3D.bunk.visible = !!H && H.spot === 'bunk';
+  HIDE3D.floor.intensity = H ? 2.4 + Math.sin(t * 1.6) * 0.4 : 0;
+  if (!H) return;
+  if (H.spot === 'locker') HIDE3D.floor.position.set(-3.7, 0.25, -2.55); else HIDE3D.floor.position.set(-5.05, 0.25, -2.2);
+  const I = G.intruder, ns = nearSpot();
+  // it tests the door: the locker rattles on its latch, the curtain is drawn back an inch
+  const pressing = !!I && I.wait > 0 && ns < 1.2;
+  H.press = clamp((H.press || 0) + (pressing ? dt * 0.8 : -dt * 1.5), 0, 1);
+  if (H.spot === 'locker') {
+    const rattle = H.press > 0.4 && Math.sin(t * 2.3) > 0.6 ? Math.sin(t * 55) * 0.0035 : 0;
+    HIDE3D.door.position.z = rattle + H.press * 0.004;
+    if (rattle && Math.random() < dt * 4) audio.tap(0.12, 0);
+  } else {
+    HIDE3D.cr.position.x = -4.58 + H.press * 0.14 + Math.sin(t * 0.7) * 0.004;
+    HIDE3D.cl.position.x = -5.85 + Math.sin(t * 0.6 + 1) * 0.003;
+  }
+}
 function startHide(spot) {
   const S = HIDE_SPOTS[spot];
   G.hide = { spot, breath: 1, holding: false, sus: 0, gaspLock: 0, heldFor: 0, listenT: 0 };
@@ -2470,7 +2734,7 @@ function startHide(spot) {
   P.camY = S.y; P.lookBase = S.yaw;
   if (G.flashlight) toggleLight(false, true);
   $('breath-hint').textContent = isTouch ? 'Press and hold HOLD BREATH while it listens' : 'Hold E, SPACE or the mouse button while it listens';
-  $('hidemask').className = spot; $('breath').classList.remove('hidden'); $('joyhint').style.display = 'none';
+  $('hidemask').className = 'hidden'; $('breath').classList.remove('hidden'); $('joyhint').style.display = 'none';
   if (G.nightState) { G.nightState.hidden = true; renderTasks(); }
   audio.clunk(0.2);
 }
@@ -2486,7 +2750,8 @@ function endHide() {
 const HIDE_HEAR = 4.2;            // how close it has to be to hear you
 function intruderListening() {
   const I = G.intruder;
-  return !!I && I.mode !== 'hunt' && I.wait > 0 && nearSpot() < HIDE_HEAR;
+  const wp = I && I.path[I.i];
+  return !!I && I.mode !== 'hunt' && (I.wait > 0 || (wp && wp[4] === 'creep')) && nearSpot() < HIDE_HEAR;
 }
 function updateHide(dt) {
   const H = G.hide; if (!H) return;
@@ -2532,7 +2797,9 @@ function startIntruder(aggressive) {
   const path = [
     [-5.9, 0, 0], [-3.4, 0.9, 0], [0.4, 1.8, 1.6], [3.6, 0.6, 0], [5.6, 1.6, 2.2], [5.0, -2.0, 1.6], [2.0, -1.5, 0],
     [-0.5, -1.9, 1.4], [HIDE_SPOTS[other].sniff.x, HIDE_SPOTS[other].sniff.z, 3],
-    [-2.4, -1.2, 0], [HIDE_SPOTS[spot].sniff.x, HIDE_SPOTS[spot].sniff.z, aggressive ? 6 : 5, 'spot'],
+    [-2.4, -1.2, 0], [HIDE_SPOTS[spot].sniff.x, HIDE_SPOTS[spot].sniff.z, 1.6, 'spot'],
+    // then it creeps right up to your hiding place and stays there
+    [HIDE_SPOTS[spot].press.x, HIDE_SPOTS[spot].press.z, aggressive ? 4.5 : 3.6, 'spot', 'creep'],
     [-2.2, 0.4, 0], [-4.7, -0.5, aggressive ? 4 : 3, 'spot'],   // it starts to leave... and stops
     [-6.1, 0, 0, 'exit'],
   ];
@@ -2559,19 +2826,22 @@ function updateIntruder(dt, t) {
   if (!wp) return;
   const tx = wp[0], tz = wp[1];
   const dx = tx - o.position.x, dz = tz - o.position.z, d = Math.hypot(dx, dz);
-  const spd = I.aggressive ? 1.55 : 1.15;
+  const creep = wp[4] === 'creep';
+  const spd = creep ? 0.3 : I.aggressive ? 1.55 : 1.15;
   if (d > 0.08) {
     o.position.x += dx / d * Math.min(d, spd * dt); o.position.z += dz / d * Math.min(d, spd * dt);
     o.rotation.y = Math.atan2(dx, dz);
-    animateCrawler(o, t, true, spd / 3, {});
+    animateCrawler(o, t, true, spd / 3, creep ? { look: camera.position, rear: G.hide ? 0.7 : 0 } : {});
     I.step -= dt;
-    if (I.step <= 0) { I.step = 0.34; audio.clawStep(0.28, heard(panOf(o.position))); }
-    I.wait = wp[2] || 0; I.stopped = false;
+    if (I.step <= 0) { I.step = creep ? 1.1 : 0.34; audio.clawStep(creep ? 0.1 : 0.28, heard(panOf(o.position))); }
+    if (creep) { o.rotation.y = Math.atan2(camera.position.x - o.position.x, camera.position.z - o.position.z); }
+    I.wait = wp[2] || 0; I.stopped = creep;
   } else if (I.wait > 0) {
     if (!I.stopped) { I.stopped = true; I.sniffT = 0.25; if (nearSpot() < HIDE_HEAR) audio.creak(0.12); }
     I.wait -= dt;
     const atSpot = wp[3] === 'spot';
-    animateCrawler(o, t, false, 1, { look: atSpot ? camera.position : null });
+    // at your hiding place it rears up to put its face to the louvres / the gap
+    animateCrawler(o, t, false, 1, { look: atSpot ? camera.position : null, rear: wp[4] === 'creep' && G.hide ? 0.7 : 0 });
     if (atSpot) o.rotation.y += (Math.atan2(camera.position.x - o.position.x, camera.position.z - o.position.z) - o.rotation.y) * Math.min(1, dt * 3);
     I.sniffT = (I.sniffT ?? 0) - dt;
     if (I.sniffT <= 0) { I.sniffT = 1.4 + Math.random(); audio.sniff(atSpot ? 0.35 : 0.18, heard(panOf(o.position))); if (atSpot && Math.random() < 0.4) audio.growl(0.2, 0); }
@@ -2603,6 +2873,124 @@ function caught() {
   faceInto(o, camera.position, _fwd, 0.7, time);
   jumpscare({ vol: 1 });
   setTimeout(() => { o.visible = false; G.mode = 'play'; die(); }, 900);
+}
+
+// ========================================================== CHASES ====
+// Day 4: the far sample site. Day 6: the generator. You finish the job, the
+// dark goes quiet, then something screams behind you and you have to run all
+// the way back to the airlock. Stop, walk or turn to look and it closes.
+const chasers = [0, 1, 2].map(() => { const o = makeCrawler(); o.visible = false; scene.add(o); return { obj: o, pos: V(0, 0, 0), on: false, step: 0, spd: 0 }; });
+const SAFE = V(-9.8, 0, 0);
+function startChase(kind, retry = false) {
+  if (G.chase) return;
+  G.beat = null;
+  G.chase = { kind, t: retry ? 1.4 : 0, stage: 0, retry };
+  // where you'd come back to if it catches you
+  const at = P.pos.clone(), yaw = P.yaw;
+  G.chaseCk = () => {
+    endChase(true);
+    P.inside = false; P.zone = 'out'; P.lock = false; P.pos.copy(at); P.yaw = yaw; P.pitch = 0;
+    if (!G.flashlight) toggleLight(true, true);
+    G.mode = 'play';
+    setTimeout(() => startChase(kind, true), 600);
+  };
+  if (!retry) {
+    audio.silence(true);
+    setTimeout(() => audio.silence(false), 2300);
+  }
+}
+function endChase(quiet) {
+  chasers.forEach((c) => { c.on = false; c.obj.visible = false; });
+  if (!quiet && G.chase) G.chaseCk = null;
+  G.chase = null;
+  audio.setTension(0);
+}
+function spawnChaser(c, x, z, spd) {
+  c.on = true; c.spd = spd; c.pos.set(x, terrainHeight(x, z), z);
+  c.obj.position.copy(c.pos); c.obj.visible = true; c.obj.userData.planted = false;
+}
+// a point `r` metres from the player, on the far side from safety
+function behindPlayer(r, side = 0) {
+  _a.subVectors(P.pos, SAFE); _a.y = 0; _a.normalize();
+  return [P.pos.x + _a.x * r - _a.z * side, P.pos.z + _a.z * r + _a.x * side];
+}
+function updateChase(dt, t) {
+  const C = G.chase; if (!C) return;
+  if (G.mode !== 'play' && G.mode !== 'transition') return;
+  C.t += dt;
+  const toSafe = Math.hypot(P.pos.x - SAFE.x, P.pos.z - SAFE.z);
+  if (C.stage === 0) {
+    if (C.kind === 'site' && C.t > 1.2 && !C.heard) { C.heard = true; audio.sniff(0.25, heard(-0.8)); audio.clawStep(0.2, -0.6); }
+    if (C.kind === 'gen' && C.t > 0.3 && !C.shown) {
+      // the floodlights come back on, and they are standing at the edge of the light
+      C.shown = true;
+      [[24, -7], [27, 2], [23, 9]].forEach(([r, sd], i) => { const [x, z] = behindPlayer(r, sd); spawnChaser(chasers[i], x, z, 6.3 + i * 0.15); });
+      audio.cue('braam'); G.glitch = Math.max(G.glitch, 0.5);
+      setTimeout(() => say('They\'re all... standing at the edge of the light.', 3, true), 400);
+    }
+    if (C.t > (C.kind === 'gen' ? 3.2 : 2.6)) {
+      C.stage = 1;
+      if (C.kind === 'site') { const [x, z] = behindPlayer(30, (Math.random() - 0.5) * 16); spawnChaser(chasers[0], x, z, 6.55); }
+      chasers.forEach((c) => c.on && audio.screech(0.55, heard(panOf(c.pos))));
+      G.shake = Math.max(G.shake, 0.5); G.glitch = Math.max(G.glitch, 0.7);
+      say(C.kind === 'gen' ? 'RUN. THE AIRLOCK. RUN.' : 'RUN. GET BACK TO THE AIRLOCK.', 4, true);
+      C.halfway = toSafe * 0.55;
+    }
+  } else if (C.stage === 1) {
+    audio.setTension(1);
+    // a second one cuts across in front of you halfway home
+    if (C.kind === 'site' && !C.flank && toSafe < C.halfway) {
+      C.flank = true;
+      _a.subVectors(SAFE, P.pos); _a.y = 0; _a.normalize();
+      const sd = Math.random() < 0.5 ? -1 : 1;
+      spawnChaser(chasers[1], P.pos.x + _a.x * 14 - _a.z * 22 * sd, P.pos.z + _a.z * 14 + _a.x * 22 * sd, 5.4);
+      audio.screech(0.4, heard(sd > 0 ? -0.8 : 0.8)); G.glitch = Math.max(G.glitch, 0.5);
+    }
+    let nearest = 99;
+    for (const c of chasers) {
+      if (!c.on) continue;
+      const dx = P.pos.x - c.pos.x, dz = P.pos.z - c.pos.z, d = Math.hypot(dx, dz);
+      nearest = Math.min(nearest, d);
+      // it never quite lets you get away, and it never quite gives up
+      // every few seconds it lunges, and the gap you made is gone
+      c.lunge = (c.lunge ?? 2 + Math.random() * 2) - dt;
+      if (c.lunge < -0.45) { c.lunge = 2.6 + Math.random() * 2.2; }
+      const burst = c.lunge < 0 && d < 9 ? 2.4 : 0;
+      if (c.lunge < 0 && c.lunge > -dt * 1.5 && d < 9) { audio.screech(0.3, heard(panOf(c.pos))); G.shake = Math.max(G.shake, 0.25); }
+      const v = (d > 20 ? 9 : d > 7 ? c.spd + 0.6 : c.spd) + burst;
+      c.pos.x += dx / d * v * dt; c.pos.z += dz / d * v * dt;
+      resolveCircle(c.pos, 0.6);
+      c.pos.y = terrainHeight(c.pos.x, c.pos.z);
+      c.obj.position.copy(c.pos); c.obj.rotation.y = Math.atan2(dx, dz);
+      animateCrawler(c.obj, t, true, 1.6, { rage: d < 3.5 ? (3.5 - d) / 3.5 * 0.5 : 0 });
+      c.step -= dt; if (c.step <= 0) { c.step = 0.13; audio.clawStep(clamp(0.5 - d / 60, 0.08, 0.5), heard(panOf(c.pos))); }
+      if (d < 1.35 && G.mode === 'play') { chaseCaught(c); return; }
+    }
+    G.fear = Math.max(G.fear || 0, clamp(1 - nearest / 26, 0, 1));
+    G.glitch = Math.max(G.glitch, clamp(0.35 - nearest / 40, 0, 0.3));
+    if (Math.random() < dt * 0.6) audio.growl(0.25, 0);
+    // made it
+    if (toSafe < 3.4 && G.mode === 'play') {
+      C.stage = 2;
+      G.chaseCk = null;
+      airlock(true);
+      setTimeout(() => {
+        endChase(true);
+        audio.slam(1, -0.9); G.shake = 1;
+        setTimeout(() => { audio.slam(0.8, -0.9); G.shake = 0.7; }, 700);
+        setTimeout(() => { audio.cue('scrape'); }, 1500);
+        setTimeout(() => say(C.kind === 'gen' ? 'They\'re hitting the door. All of them.' : 'It hit the door. It\'s still out there. It\'s still right there.', 5, true), 1300);
+      }, 650);
+    }
+  }
+}
+function chaseCaught(c) {
+  G.mode = 'transition';
+  camera.getWorldDirection(_fwd);
+  chasers.forEach((o) => { if (o !== c) o.obj.visible = false; });
+  faceInto(c.obj, camera.position, _fwd, 0.7, time);
+  jumpscare({ vol: 1 });
+  setTimeout(() => { c.obj.visible = false; G.mode = 'play'; die(); }, 900);
 }
 
 // ================================================ SEQUENCE: the corridor ====
@@ -2762,13 +3150,16 @@ function updateLater(dt, t) {
   updateCycle(dt, t);
   updateNight(dt, t);
   updateHide(dt);
+  updateHide3D(dt, time);
   updateCorridor(dt, t);
+  updateChase(dt, t);
   updateTape(dt);
   G.floodOff = Math.max(0, (G.floodOff || 0) - dt);
   G.jumpT = Math.max(0, (G.jumpT || 0) - dt);
 }
 function resetLater() {
   hush();
+  endChase(true); G.chaseCk = null;
   if (G.hide) endHide();
   if (G.cycle) { G.cycle = null; lockGhost.visible = false; W.alarmLight.position.set(0, 2.7, 0); }
   if (G.corr) { corrGhosts.forEach((g) => (g.visible = false)); corrFig.visible = false; G.corr = null; }
@@ -2780,7 +3171,7 @@ function resetLater() {
 }
 
 // debug hooks for automated testing
-window.__selene = { corrGhosts, colossus, startIntruder, closeOverlay, useDown, useUp, input, startNight, endNight, startHide, startCycle, enterCorridor, exitCorridor, tapeJump, photographSleep, die, faceFlash, insertFrame, answerMimic, openOuterDoor, habits, flash, dust, lunger, mimicGhost, startBeat, spawnGlimpse, exitCams, audio, startScare, lunger, scareFig, switchCam, crawlers, G_BEHIND, ALL_GHOSTS, renderer, G, P, beginDay, startCinematic, completeTask, enterCams, takePhoto, W, camera, showDayCard };
+window.__selene = { endHide, chasers, startChase, G_EYE, EYE, corrGhosts, colossus, startIntruder, closeOverlay, useDown, useUp, input, startNight, endNight, startHide, startCycle, enterCorridor, exitCorridor, tapeJump, photographSleep, die, faceFlash, insertFrame, answerMimic, openOuterDoor, habits, flash, dust, lunger, mimicGhost, startBeat, spawnGlimpse, exitCams, audio, startScare, lunger, scareFig, switchCam, crawlers, G_BEHIND, ALL_GHOSTS, renderer, G, P, beginDay, startCinematic, completeTask, enterCams, takePhoto, W, camera, showDayCard };
 
 applyDayState();
 showTitle();
