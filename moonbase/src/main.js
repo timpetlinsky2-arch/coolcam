@@ -45,8 +45,8 @@ flash.castShadow = true;
 flash.shadow.mapSize.set(512, 512);
 flash.shadow.camera.near = 0.3; flash.shadow.camera.far = 42;
 flash.shadow.bias = -0.0015; flash.shadow.normalBias = 0.03;
-flash.position.set(0.15, -0.1, 0);
-flash.target.position.set(0, -0.05, -1);
+flash.position.set(0, 0, 0);
+flash.target.position.set(0, 0, -1);
 camera.add(flash, flash.target);
 
 // effect light for explosions (pre-allocated so shaders don't recompile mid-cinematic)
@@ -237,7 +237,7 @@ addEventListener('touchcancel', onTouchEnd);
 const useBtn = $('btn-use');
 useBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); useDown(); });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) useBtn.addEventListener(ev, useUp);
-$('btn-light').addEventListener('click', () => toggleLight());
+$('btn-light').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleLight(); });
 $('tasks-hdr').addEventListener('click', () => { $('tasks').classList.toggle('collapsed'); renderTasks(); });
 $('cam-prev').addEventListener('click', () => switchCam(-1));
 $('cam-next').addEventListener('click', () => switchCam(1));
