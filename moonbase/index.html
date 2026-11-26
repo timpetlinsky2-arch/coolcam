@@ -140,7 +140,16 @@
   #breath { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); z-index: 7; pointer-events: none; text-align: center; font-size: clamp(18px, 3vmin, 24px); }
   #breath .bar { width: min(40vw, 260px); height: 10px; border: 2px solid var(--osd); margin-top: 4px; }
   #breath .bar i { display: block; height: 100%; width: 100%; background: var(--osd); }
-  #breath.warn { color: var(--warn); } #breath.warn .bar { border-color: var(--warn); } #breath.warn .bar i { background: var(--warn); }
+  #breath.warn .bar { border-color: var(--warn); } #breath.warn .bar i { background: var(--warn); }
+  #breath-cue { font-size: clamp(18px, 3.4vmin, 28px); letter-spacing: 0.08em; text-shadow: 0 0 6px #000, 0 0 2px #000; }
+  #breath-cue.danger { color: var(--warn); animation: bcue 0.5s steps(2) infinite; }
+  #breath-cue.safe { opacity: 0.75; }
+  @keyframes bcue { 50% { opacity: 0.45; } }
+  #breath .lbl { font-size: clamp(11px, 1.8vmin, 14px); opacity: 0.8; margin-top: 6px; text-align: left; }
+  #breath .sus { width: min(40vw, 260px); height: 6px; border: 1px solid var(--warn); margin-top: 2px; }
+  #breath .sus i { display: block; height: 100%; width: 0%; background: var(--warn); }
+  @media (max-height: 520px) { #breath { bottom: 3%; } #breath .lbl { margin-top: 3px; } }
+  #breath-hint { font-size: clamp(11px, 1.8vmin, 14px); opacity: 0.7; margin-top: 6px; }
   #cam-scratch { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   #osd-batt.low { color: var(--warn); }
   #btn-light .batt { position: absolute; left: 10px; right: 10px; bottom: 9px; height: 4px; background: rgba(255,255,255,.2); }
@@ -193,7 +202,7 @@
 
   <canvas id="visor"></canvas>
   <div id="hidemask" class="hidden"><div class="win"></div></div>
-  <div id="breath" class="osd hidden">HOLD BREATH<div class="bar"><i></i></div></div>
+  <div id="breath" class="osd hidden"><div id="breath-cue">STAY STILL</div><div class="lbl">AIR</div><div class="bar"><i></i></div><div class="lbl">IT HEARS YOU</div><div class="sus"><i></i></div><div id="breath-hint">HOLD E / HOLD BREATH button while it listens</div></div>
   <div id="flash"></div>
   <div id="screen" class="black"></div>
   <div id="rotate" class="osd">↻ rotate to landscape for the best experience</div>

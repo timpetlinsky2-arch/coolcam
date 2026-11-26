@@ -212,7 +212,12 @@ function crawlerModel() {
   }, [0.5, 0.82], 6, 0.014);
   const parts = [{ geo: torso }];
   const blade = new THREE.SphereGeometry(1, 10, 6);
-  for (const s of [-1, 1]) parts.push({ geo: blade, matrix: new THREE.Matrix4().compose(V3(s * 0.11, 1.47, 0.12), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, s * 0.4, s * 0.5)), V3(0.09, 0.025, 0.13)) });
+  for (const s of [-1, 1]) {
+    parts.push({ geo: blade, matrix: new THREE.Matrix4().compose(V3(s * 0.11, 1.47, 0.12), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, s * 0.4, s * 0.5)), V3(0.09, 0.025, 0.13)) });
+    // shoulder and haunch masses so the limbs grow out of the body instead of pinning onto it
+    parts.push({ geo: displace(new THREE.IcosahedronGeometry(1, 2), 0.12, 3, s * 3), matrix: new THREE.Matrix4().compose(V3(s * 0.13, 1.34, 0.3), new THREE.Quaternion(), V3(0.085, 0.09, 0.11)) });
+    parts.push({ geo: displace(new THREE.IcosahedronGeometry(1, 2), 0.12, 3, s * 5), matrix: new THREE.Matrix4().compose(V3(s * 0.11, 0.99, -0.5), new THREE.Quaternion(), V3(0.09, 0.1, 0.12)) });
+  }
   const neckPts = [V3(0, 1.33, 0.38), V3(0, 1.4, 0.58), V3(0, 1.36, 0.76)];
   parts.push({ geo: organTube(neckPts, (u) => 0.062 - u * 0.018, { radial: 8, segs: 10, noise: 0.08 }) });
   const vg = new THREE.SphereGeometry(1, 6, 4), nc = new THREE.CatmullRomCurve3(neckPts);
@@ -231,13 +236,18 @@ function tallModel() {
   const torso = buildTorso([V3(0, 2.0, -0.02), V3(0, 2.45, -0.08), V3(0, 2.95, -0.05), V3(0, 3.32, 0.08), V3(0, 3.45, 0.22)], (u) => {
     const pelvis = 0.15 * Math.exp(-((((u - 0.06) / 0.12)) ** 2));
     const chest = 0.2 * Math.exp(-((((u - 0.66) / 0.2)) ** 2));
-    return Math.max(0.075, pelvis, chest) * Math.min(1, u / 0.05 + 0.4) * (u > 0.92 ? 1 - (u - 0.92) * 5.5 : 1);
+    return Math.max(0.088, pelvis, chest) * Math.min(1, u / 0.05 + 0.4) * (u > 0.92 ? 1 - (u - 0.92) * 5.5 : 1);
   }, [0.48, 0.82], 7, 0.015);
   const parts = [{ geo: torso }];
   const blade = new THREE.SphereGeometry(1, 10, 6);
   for (const s of [-1, 1]) {
     parts.push({ geo: blade, matrix: new THREE.Matrix4().compose(V3(s * 0.13, 3.12, -0.14), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.2, s * 0.3, s * 0.2)), V3(0.1, 0.15, 0.03)) });
-    parts.push({ geo: organTube([V3(0, 3.3, 0.18), V3(s * 0.13, 3.34, 0.14), V3(s * 0.25, 3.33, 0.06)], 0.022, { radial: 5, segs: 8 }) }); // collarbones
+    parts.push({ geo: organTube([V3(0, 3.3, 0.18), V3(s * 0.13, 3.34, 0.14), V3(s * 0.25, 3.32, 0.06)], 0.022, { radial: 5, segs: 8 }) }); // collarbones
+    // stringy trapezius from the neck down to the shoulder, and a wasted deltoid
+    parts.push({ geo: organTube([V3(s * 0.02, 3.52, 0.2), V3(s * 0.12, 3.4, 0.08), V3(s * 0.25, 3.31, 0.03)], (u) => 0.045 - u * 0.012, { radial: 7, segs: 10, noise: 0.12 }) });
+    parts.push({ geo: displace(new THREE.IcosahedronGeometry(1, 2), 0.12, 3, s * 4), matrix: new THREE.Matrix4().compose(V3(s * 0.25, 3.27, 0.05), new THREE.Quaternion(), V3(0.075, 0.1, 0.08)) });
+    // hip bones jutting through the skin
+    parts.push({ geo: displace(new THREE.IcosahedronGeometry(1, 2), 0.1, 3, s * 7), matrix: new THREE.Matrix4().compose(V3(s * 0.13, 2.16, 0.04), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, s * 0.5)), V3(0.1, 0.05, 0.09)) });
   }
   parts.push({ geo: organTube([V3(0, 3.38, 0.16), V3(0, 3.55, 0.3), V3(0, 3.62, 0.44)], (u) => 0.058 - u * 0.014, { radial: 8, segs: 10, noise: 0.1 }) });
   MODEL.tall = {
@@ -289,9 +299,18 @@ export function makeCrawler(tall = false, skinOverride) {
     [[-0.14, 0.98, -0.5], [-0.78, 0.05, -0.72], [-0.3, 1, 0.15], 0.82, 0.88, M.upperR, M.lowerR, M.hand, 'foot'],
     [[0.14, 0.98, -0.5], [0.78, 0.05, -0.72], [0.3, 1, 0.15], 0.82, 0.88, M.upperR, M.lowerR, M.hand, 'foot'],
   ];
+  // knobbly joint balls at shoulder/hip, elbow/knee and wrist, plus a bone spur
+  // that juts from the back of every elbow and knee
+  const J = MODEL.joint || (MODEL.joint = displace(new THREE.IcosahedronGeometry(1, 2), 0.14, 2.5, 9));
+  const SPUR = MODEL.spur || (MODEL.spur = (() => { const g = new THREE.ConeGeometry(1, 1, 5); g.translate(0, 0.5, 0); return g; })());
+  const jr = tall ? [[0.058, 0.046, 0.03], [0.058, 0.046, 0.03], [0.072, 0.06, 0.04], [0.072, 0.06, 0.04]]
+    : [[0.07, 0.046, 0.03], [0.07, 0.046, 0.03], [0.075, 0.05, 0.032], [0.075, 0.05, 0.032]];
   const limbs = defs.map(([s, f, pole, L1, L2, ug, lg, hg, kind], i) => {
     const hand = mesh(hg, skin, root, false);
+    const ball = (r) => { const m = mesh(J, skin, root, false); m.scale.setScalar(r); return m; };
+    const spur = mesh(SPUR, o(TOOTH), root, false); spur.scale.set(jr[i][1] * 0.35, jr[i][1] * (tall ? 1.6 : 2.2), jr[i][1] * 0.35);
     return {
+      jS: ball(jr[i][0]), jE: ball(jr[i][1]), jW: ball(jr[i][2]), spur,
       shoulder: V3(...s), rest: V3(...f), pole: V3(...pole).normalize(),
       L1, L2, up: mesh(ug, skin, root), lo: mesh(lg, skin, root), hand, kind, side: s[0] < 0 ? -1 : 1,
       phase: [0, Math.PI, Math.PI, 0][i], foot: V3(0, 0, 0),
@@ -457,6 +476,11 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
     solveIK(_S, f, L.L1, L.L2, L.pole, _E);
     orient(L.up, _S, _E);
     orient(L.lo, _E, f);
+    L.jS.position.copy(_S); L.jE.position.copy(_E); L.jW.position.copy(f);
+    // spur points out of the outside of the bend
+    _h.addVectors(_S, f).multiplyScalar(0.5); _h.subVectors(_E, _h);
+    if (_h.lengthSq() < 1e-6) _h.copy(L.pole);
+    L.spur.position.copy(_E); L.spur.quaternion.setFromUnitVectors(_Y, _h.normalize());
     L.hand.position.copy(f);
     if (L.kind === 'hand') L.hand.rotation.set(0.15 - rage * 1.2, L.side * 0.4, 0);
     else L.hand.rotation.set(rage && i < 2 ? -1.1 : 0, Math.atan2(L.rest.x * 0.5, L.rest.z > 0 ? 1 : -1), 0);
@@ -499,7 +523,12 @@ export function makeAstronaut() {
   for (const s of [-1, 1]) {
     B.add(organTube([V3(s * 0.28, 1.44, 0), V3(s * 0.36, 1.2, 0.03), V3(s * 0.38, 1.02, 0.12)], (u) => 0.085 - u * 0.012 + Math.sin(u * 18) * 0.006, { radial: 8, segs: 12 }), fabric);
     B.add(new THREE.TorusGeometry(0.08, 0.016, 5, 12), dark, s * 0.36, 1.2, 0.03, Math.PI / 2, 0, 0);
-    B.add(new THREE.SphereGeometry(1, 8, 6), dark, s * 0.385, 0.96, 0.15, 0, 0, 0, 0.055, 0.07, 0.05); // glove
+    B.add(new THREE.SphereGeometry(1, 12, 10), hard, s * 0.3, 1.43, 0, 0, 0, 0, 0.11, 0.1, 0.11);         // shoulder bearing
+    B.add(new THREE.TorusGeometry(0.088, 0.018, 5, 14), dark, s * 0.34, 1.36, 0.01, 0, 0, s * 0.5);      // shoulder ring
+    B.add(new THREE.CylinderGeometry(0.07, 0.075, 0.06, 10), dark, s * 0.38, 1.04, 0.11, 0.6, 0, 0);       // wrist cuff
+    B.add(new THREE.SphereGeometry(1, 10, 8), dark, s * 0.385, 0.95, 0.15, 0, 0, 0, 0.05, 0.075, 0.055); // glove
+    B.add(new THREE.CapsuleGeometry(0.016, 0.05, 3, 6), dark, s * 0.345, 0.95, 0.19, 0.4, 0, s * 0.6);   // thumb
+    for (let f = 0; f < 4; f++) B.add(new THREE.CapsuleGeometry(0.012, 0.05, 3, 5), dark, s * (0.37 + f * 0.012), 0.89, 0.15 + (f - 1.5) * 0.02, 0.15, 0, 0); // fingers
     B.add(organTube([V3(s * 0.12, 0.92, 0), V3(s * 0.13, 0.5, 0.02), V3(s * 0.13, 0.14, 0)], (u) => 0.105 - u * 0.02 + Math.sin(u * 22) * 0.006, { radial: 8, segs: 14 }), fabric);
     B.add(new THREE.TorusGeometry(0.1, 0.016, 5, 12), dark, s * 0.13, 0.5, 0.02, Math.PI / 2, 0, 0);
     B.add(new THREE.BoxGeometry(0.16, 0.12, 0.3), hard, s * 0.13, 0.06, 0.04);                 // boots
@@ -638,6 +667,19 @@ export function makeColossus() {
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(ppos, 3));
   const lights = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xbfe6ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.7 }));
   body.add(lights);
+  // a crust of regolith and rock it carries on its back while it crawls up out
+  // of the far basin. From the base it reads as a mountain range that was not
+  // on any map. It sheds it when it stands up (day 5).
+  const crustMat = addRim(new THREE.MeshLambertMaterial({ color: 0x4a4744, map: bodyTex, fog: false }), 0x6a7488, 0.22, 3.0);
+  const crustGeo = displace(new THREE.IcosahedronGeometry(1, 4), 1, 1, 0, (x, y, z) => {
+    // several summits and saddles, sharp ridgelines, a flat underside
+    const ridge = 1 - Math.abs(fbm3(x * 1.6 + 4, y * 1.6, z * 1.6, 4)) * 2;
+    const peaks = Math.max(0, fbm3(x * 1.1 + 9, 0, z * 1.1, 3)) * 0.9 * Math.max(0, y);
+    return ridge * 0.2 + peaks + fbm3(x * 5, y * 5, z * 5, 2) * 0.06 - Math.max(0, -y) * 0.6;
+  });
+  crustGeo.scale(720, 300, 620);
+  const crust = new THREE.Mesh(crustGeo, crustMat); crust.position.y = -20; body.add(crust);
+
   // the halo: a broken ring of bone shards turning slowly above it
   const halo = new THREE.Group(); halo.position.set(-60, 520, 0); halo.rotation.set(0.35, 0, 0.25); body.add(halo);
   {
@@ -678,19 +720,24 @@ export function makeColossus() {
     m.scale.setScalar(len);
   };
   const C = {
-    root, eyes, body, legs, tendrils, arm, BODY_Y, halo,
+    root, eyes, body, legs, tendrils, arm, BODY_Y, halo, crust, glow: 1, crouch: 0,
     update(t) {
       body.position.y = BODY_Y + Math.sin(t * 0.25) * 12;
       body.rotation.z = Math.sin(t * 0.18) * 0.03;
       halo.rotation.y = t * 0.03;
-      mat.emissiveIntensity = 0.18 + Math.max(0, Math.sin(t * 0.9)) ** 8 * 0.5; // slow pulse through the veins
-      lights.material.opacity = 0.45 + Math.sin(t * 2.1) * 0.25;
+      // slow pulse through the veins; `glow` keeps it dead and rock-like while it is still far off
+      mat.emissiveIntensity = (0.18 + Math.max(0, Math.sin(t * 0.9)) ** 8 * 0.5) * C.glow;
+      lights.material.opacity = (0.45 + Math.sin(t * 2.1) * 0.25) * C.glow;
+      lights.visible = C.glow > 0.05;
       for (const L of legs) {
         const step = Math.sin(t * 0.16 + L.phase);
         const ca = Math.cos(L.a), sa = Math.sin(L.a);
         tA.set(ca * 170, body.position.y - 30, sa * 150);
-        tB.set(ca * 330, body.position.y + 300 + step * 30, sa * 310);
-        tC.set(ca * L.reach * 0.82, body.position.y * 0.62 + step * 20, sa * L.reach * 0.82);
+        // `crouch` folds the stilts flat against the body: from far away it is
+        // just a broad, ridged hump, a mountain where none should be
+        const cr = C.crouch;
+        tB.set(ca * (330 + 160 * cr), body.position.y + 300 - 380 * cr + step * 30 * (1 - cr), sa * (310 + 160 * cr));
+        tC.set(ca * L.reach * (0.82 + 0.1 * cr), body.position.y * (0.62 - 0.3 * cr) + step * 20, sa * L.reach * (0.82 + 0.1 * cr));
         tD.set(ca * L.reach + Math.max(0, step) * 70 * Math.cos(L.a + 1.2), Math.max(0, step) * 60, sa * L.reach);
         placeSeg(L.segs[0], tA, tB);
         placeSeg(L.segs[1], tB, tC);

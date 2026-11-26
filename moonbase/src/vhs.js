@@ -40,13 +40,15 @@ void main() {
     uv.x += sin(uv.y * 90.0 + t * 40.0) * 0.012 * uRewind;
   }
 
-  float jitter = (rand(vec2(line, floor(t * 30.0))) - 0.5) * 0.0007 * (1.0 + uGlitch * 14.0);
-  jitter += sin(uv.y * 5.0 + t * 1.1) * 0.0005;
+  float jitter = (rand(vec2(line, floor(t * 30.0))) - 0.5) * 0.0012 * (1.0 + uGlitch * 14.0);
+  jitter += sin(uv.y * 5.0 + t * 1.1) * 0.0009 + sin(uv.y * 31.0 - t * 2.3) * 0.00035;
+  // the picture breathes sideways now and then, like a stretched tape
+  jitter += sin(t * 0.7) * step(0.94, sin(t * 0.23)) * sin(uv.y * 3.0 + t * 4.0) * 0.003;
 
   // rolling tracking band
   float bandY = 1.0 - fract(t * 0.045);
-  float inBand = 1.0 - smoothstep(0.0, 0.025 + uGlitch * 0.09, abs(uv.y - bandY));
-  jitter += inBand * (rand(vec2(line, t)) - 0.5) * (0.004 + uGlitch * 0.07);
+  float inBand = 1.0 - smoothstep(0.0, 0.035 + uGlitch * 0.09, abs(uv.y - bandY));
+  jitter += inBand * (rand(vec2(line, t)) - 0.5) * (0.007 + uGlitch * 0.07);
 
   // block glitches
   float blk = floor(uv.y * 22.0);
@@ -54,25 +56,30 @@ void main() {
   if (br < uGlitch * 0.4) jitter += (rand(vec2(blk, floor(t * 40.0))) - 0.5) * 0.18 * uGlitch;
 
   // head-switching noise at the bottom edge
-  float bottom = 1.0 - smoothstep(0.0, 0.03, uv.y);
-  jitter += bottom * rand(vec2(line, t)) * 0.05;
+  float bottom = 1.0 - smoothstep(0.0, 0.045, uv.y);
+  jitter += bottom * rand(vec2(line, t)) * 0.06 + bottom * 0.012;
 
   uv.x += jitter;
 
-  float ca = 0.0011 + uGlitch * 0.012;
+  float ca = 0.0019 + uGlitch * 0.012;
   vec3 col;
   col.r = sampleCol(uv + vec2(ca, 0.0)).r;
   col.g = sampleCol(uv).g;
   col.b = sampleCol(uv - vec2(ca * 1.4, 0.0)).b;
 
-  // chroma bleed / soft horizontal smear
+  // VHS bandwidth: luma is soft, chroma is smeared far wider and lags to the
+  // right; the deck's edge enhancement leaves a bright ghost beside edges
   vec2 px = vec2(1.0 / uRes.x, 0.0);
-  vec3 bl = (sampleCol(uv + px * 1.5) + sampleCol(uv - px * 1.5) + sampleCol(uv - px * 3.5)) / 3.0;
-  col = mix(col, bl, 0.18);
+  const vec3 LW = vec3(0.299, 0.587, 0.114);
+  vec3 mid = (sampleCol(uv + px * 1.2) + sampleCol(uv - px * 1.2) + col) / 3.0;
+  vec3 wide = (sampleCol(uv - px * 2.0) + sampleCol(uv - px * 4.5) + sampleCol(uv - px * 7.0) + sampleCol(uv + px * 1.5)) * 0.25;
+  float Ls = dot(col, LW), Lm = dot(mid, LW);
+  float Ly = mix(Ls, Lm, 0.55) + (Lm - dot(sampleCol(uv - px * 3.0), LW)) * 0.22;
+  col = vec3(Ly) + (wide - dot(wide, LW)) * 1.1;
 
-  // tape colour response: lifted blacks, slight desaturation, warm cast
-  float l = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(vec3(l), col, 0.85);
+  // tape colour response: lifted blacks, desaturation, warm cast
+  float l = dot(col, LW);
+  col = mix(vec3(l), col, 0.72);
   col *= vec3(1.03, 0.99, 0.94);
   col = pow(max(col, 0.0), vec3(1.12)) * 0.9 + 0.012; // crushed blacks: the dark stays dark
   col = mix(col, col * vec3(1.35, 0.35, 0.3) + vec3(0.06, 0.0, 0.0), uRed);
@@ -81,15 +88,19 @@ void main() {
   col = mix(col, vec3(li * 0.8, li * 1.0, li * 0.84), uIR);
 
   // scanlines
-  col *= 0.94 + 0.06 * sin(vUv.y * uRes.y * 3.14159);
+  col *= 0.9 + 0.1 * sin(vUv.y * uRes.y * 3.14159);
+  // a crease in the tape: a thin bright line that drifts down the picture
+  float crease = fract(t * 0.021 + 0.37);
+  col += (1.0 - smoothstep(0.0, 0.0025, abs(vUv.y - crease))) * step(0.5, fract(t * 0.13)) * (0.25 + 0.25 * rand(vec2(floor(vUv.x * 80.0), t)));
 
   // grain
   float n = rand(vUv * uRes + fract(t * 7.13) * 100.0);
-  col += (n - 0.5) * (0.035 + uGlitch * 0.12 + uIR * 0.04);
-  col += inBand * n * 0.1;
+  col += (n - 0.5) * (0.05 + uGlitch * 0.12 + uIR * 0.04);
+  col += inBand * n * 0.16;
+  col += bottom * n * 0.2;
 
   // drop-out speckles
-  float sp = step(0.9975 - uGlitch * 0.02, rand(vec2(floor(vUv.y * uRes.y * 0.5), floor(t * 24.0))));
+  float sp = step(0.996 - uGlitch * 0.02, rand(vec2(floor(vUv.y * uRes.y * 0.5), floor(t * 24.0))));
   col += sp * step(0.5, rand(vec2(floor(vUv.x * 40.0), t))) * 0.55;
 
   // visor fog: blurred, milky edges that creep inward
@@ -102,7 +113,7 @@ void main() {
   }
   // vignette
   vec2 d = vUv - 0.5;
-  col *= 1.0 - dot(d, d) * 1.0;
+  col *= 1.0 - dot(d, d) * 1.2;
 
   // snow / rewind
   float snow = rand(vec2(vUv.x * uRes.x, vUv.y * uRes.y) + t);
@@ -150,7 +161,7 @@ export class VHS {
 
   setSize(w, h) {
     // low internal resolution sells the tape look and keeps phones fast
-    const targetH = Math.min(h, w < 900 ? 340 : 440);
+    const targetH = Math.min(h, w < 900 ? 300 : 380);
     const targetW = Math.round(targetH * (w / h));
     this.rt.setSize(targetW, targetH);
     this.uniforms.uRes.value.set(targetW, targetH);

@@ -194,5 +194,5 @@ export const MIMIC_THANKS = 'Thank you.';
 
 export const NIGHT_OBJ = {
   4: { call: 'Answer the radio (console)', after: ['Check the airlock camera (CAM 05)', 'Open the outer door? (airlock panel)'], sleep: 'Go back to bed' },
-  5: { hide: 'HIDE — bunk or locker', wait: 'Stay hidden. Hold your breath when it is close.' },
+  5: { hide: 'HIDE — bunk or locker', wait: 'Stay hidden. Hold your breath when it stops to listen.' },
 };

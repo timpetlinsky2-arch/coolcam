@@ -1854,10 +1854,19 @@ function updateWorld(dt, t) {
   W.sun.target.updateMatrixWorld();
   // colossus approach
   if (colossus.root.visible) {
-    const base = { 3: 5600, 4: 3500, 5: 2000, 6: 1300, 7: 800 }[d] || 2000;
+    const base = { 3: 3800, 4: 3000, 5: 2000, 6: 1300, 7: 800 }[d] || 2000;
     const dist = Math.max(base - G.dayT * (d === 7 ? 0.8 : 1.4), 600);
     const x = COL_DIR.x * dist, z = COL_DIR.z * dist;
-    colossus.root.position.set(x, terrainHeight(x, z) - 10, z);
+    // it climbs up out of the far basin: on day 3 only its back clears the
+    // horizon, a ridge where no ridge should be. Every day more of it rises.
+    const SINK = { 3: 900, 4: 700, 5: 260, 6: 80, 7: 0, 8: 0 };
+    const sink = Math.max(SINK[d + 1] ?? 0, (SINK[d] ?? 0) - G.dayT * 0.22);
+    G.colSink = sink;
+    colossus.root.position.set(x, terrainHeight(x, z) - 10 - sink, z);
+    colossus.halo.visible = d >= 5;
+    colossus.crust.visible = d <= 4;
+    colossus.glow = d <= 3 ? 0 : d === 4 ? 0.25 : 1;
+    colossus.crouch = d <= 4 ? 1 : d === 5 ? Math.max(0.15, 0.55 - G.dayT * 0.002) : 0;
     colossus.root.rotation.y = Math.atan2(-COL_DIR.z, COL_DIR.x) * 0 + Math.sin(t * 0.05) * 0.05;
     colossus.update(t);
     if (G.mode !== 'cine') colossus.setEyes(d === 7 ? 0.16 : d === 6 ? 0.08 : 0, t);
@@ -1870,11 +1879,15 @@ function updateWorld(dt, t) {
     }
     // first sightings: a mountain that wasn't there, then what it really is
     if (!G.oneShot.sighted && d === 3 && G.mode === 'play' && !P.inside) {
-      _a.copy(colossus.root.position); _a.y += 600;
-      if (isSeen(_a, 1e5, 0)) { G.oneShot.sighted = true; audio.cue('braam'); say('There\'s a mountain on the eastern horizon. There are no mountains there.', 5); }
+      _a.copy(colossus.root.position); _a.y += 900;
+      if (isSeen(_a, 1e5, 0)) { G.oneShot.sighted = true; audio.cue('swell'); say('There\'s a mountain on the eastern horizon. There are no mountains there.', 5); }
+    }
+    if (!G.oneShot.sighted && d === 4 && G.mode === 'play' && !P.inside) {
+      _a.copy(colossus.root.position); _a.y += 960;
+      if (isSeen(_a, 1e5, 0)) { G.oneShot.sighted = true; audio.cue('swell'); say('The ridge in the east is taller than yesterday. Mountains don\'t grow.', 5); }
     }
     if (!G.oneShot.sighted && d === 5 && G.mode === 'play') {
-      _a.copy(colossus.root.position); _a.y += 700;
+      _a.copy(colossus.root.position); _a.y += 900;
       if (isSeen(_a, 1e5, 0)) {
         G.oneShot.sighted = true;
         audio.cue('braam'); audio.groan(0.5, 8); G.glitch = 0.9; G.shake = 0.3;
@@ -2452,10 +2465,11 @@ const HIDE_SPOTS = {
 };
 function startHide(spot) {
   const S = HIDE_SPOTS[spot];
-  G.hide = { spot, breath: 1, holding: false, sus: 0, gaspLock: 0, heldFor: 0 };
+  G.hide = { spot, breath: 1, holding: false, sus: 0, gaspLock: 0, heldFor: 0, listenT: 0 };
   P.zone = 'hide'; P.lock = true; P.pos.copy(S.pos); P.yaw = S.yaw; P.pitch = spot === 'bunk' ? 0.05 : -0.05;
   P.camY = S.y; P.lookBase = S.yaw;
   if (G.flashlight) toggleLight(false, true);
+  $('breath-hint').textContent = isTouch ? 'Press and hold HOLD BREATH while it listens' : 'Hold E, SPACE or the mouse button while it listens';
   $('hidemask').className = spot; $('breath').classList.remove('hidden'); $('joyhint').style.display = 'none';
   if (G.nightState) { G.nightState.hidden = true; renderTasks(); }
   audio.clunk(0.2);
@@ -2467,21 +2481,44 @@ function endHide() {
   P.zone = 'hab'; P.lock = false; P.camY = null; P.lookBase = null;
   P.pos.set(-4.4, 0, -1.8);
 }
+// It hunts by sound. While it walks, its own claws drown out your breathing;
+// when it stops to listen near you, you have to stop breathing until it moves.
+const HIDE_HEAR = 4.2;            // how close it has to be to hear you
+function intruderListening() {
+  const I = G.intruder;
+  return !!I && I.mode !== 'hunt' && I.wait > 0 && nearSpot() < HIDE_HEAR;
+}
 function updateHide(dt) {
   const H = G.hide; if (!H) return;
   H.gaspLock = Math.max(0, H.gaspLock - dt);
+  const listening = intruderListening();
   const want = input.useHeld && H.gaspLock <= 0;
-  if (want) { H.breath -= dt / 7; H.heldFor += dt; }
-  else { if (H.holding && H.heldFor > 2.5) { audio.gasp(0.18); H.sus += nearSpot() < 3.2 ? 0.25 : 0; } H.breath = Math.min(1, H.breath + dt / 3.5); H.heldFor = 0; }
+  if (want) { H.breath -= dt / 13; H.heldFor += dt; }
+  else {
+    // letting a long breath out is loud
+    if (H.holding && H.heldFor > 5 && listening) { audio.gasp(0.14); H.sus += 0.15; }
+    H.breath = Math.min(1, H.breath + dt / 2.6); H.heldFor = 0;
+  }
   H.holding = want;
   if (H.breath <= 0) {
     // you can't hold it any longer
-    H.breath = 0; H.holding = false; H.gaspLock = 1.4; H.heldFor = 0;
-    audio.gasp(0.5); if (nearSpot() < 4) H.sus += 0.9;
+    H.breath = 0; H.holding = false; H.gaspLock = 1.2; H.heldFor = 0;
+    audio.gasp(0.5); if (listening) H.sus += 0.45;
   }
-  const el = $('breath');
-  el.firstElementChild.firstElementChild.style.width = `${H.breath * 100}%`;
+  // a beat of warning when it stops before it starts to hear you
+  H.listenT = listening ? (H.listenT || 0) + dt : 0;
+  const el = $('breath'), cue = $('breath-cue');
+  el.querySelector('.bar i').style.width = `${H.breath * 100}%`;
+  el.querySelector('.sus i').style.width = `${Math.min(1, H.sus) * 100}%`;
   el.classList.toggle('warn', H.breath < 0.3 || H.sus > 0.5);
+  const near = G.intruder && nearSpot() < HIDE_HEAR + 2;
+  let txt, cls;
+  if (listening) { txt = H.holding ? 'IT\'S LISTENING — DON\'T BREATHE' : 'IT STOPPED — HOLD YOUR BREATH'; cls = 'danger'; }
+  else if (near) { txt = H.holding ? 'IT\'S MOVING — BREATHE' : 'IT\'S MOVING — BREATHE NOW'; cls = ''; }
+  else if (G.intruder) { txt = 'STAY STILL'; cls = 'safe'; }
+  else { txt = 'STAY HIDDEN'; cls = 'safe'; }
+  if (cue.textContent !== txt) cue.textContent = txt;
+  cue.className = cls;
 }
 function nearSpot() {
   const I = G.intruder; if (!I || !G.hide) return 99;
@@ -2494,9 +2531,10 @@ function startIntruder(aggressive) {
   const spot = G.hide?.spot || 'locker', other = spot === 'locker' ? 'bunk' : 'locker';
   const path = [
     [-5.9, 0, 0], [-3.4, 0.9, 0], [0.4, 1.8, 1.6], [3.6, 0.6, 0], [5.6, 1.6, 2.2], [5.0, -2.0, 1.6], [2.0, -1.5, 0],
-    [-0.5, -1.9, 1.4], [HIDE_SPOTS[other].sniff.x, HIDE_SPOTS[other].sniff.z, 2.4],
-    [-2.6, -1.6, 0], [HIDE_SPOTS[spot].sniff.x, HIDE_SPOTS[spot].sniff.z, aggressive ? 7.5 : 5.5, 'spot'],
-    [-4.2, 0.6, 0], [-6.1, 0, 0, 'exit'],
+    [-0.5, -1.9, 1.4], [HIDE_SPOTS[other].sniff.x, HIDE_SPOTS[other].sniff.z, 3],
+    [-2.4, -1.2, 0], [HIDE_SPOTS[spot].sniff.x, HIDE_SPOTS[spot].sniff.z, aggressive ? 6 : 5, 'spot'],
+    [-2.2, 0.4, 0], [-4.7, -0.5, aggressive ? 4 : 3, 'spot'],   // it starts to leave... and stops
+    [-6.1, 0, 0, 'exit'],
   ];
   G.intruder = { obj: lunger, path, i: 0, wait: 0, aggressive, mode: 'walk', step: 0, t: 0 };
   lunger.visible = true; lunger.position.set(-6.4, 0.1, 0); lunger.userData.planted = false;
@@ -2528,8 +2566,9 @@ function updateIntruder(dt, t) {
     animateCrawler(o, t, true, spd / 3, {});
     I.step -= dt;
     if (I.step <= 0) { I.step = 0.34; audio.clawStep(0.28, heard(panOf(o.position))); }
-    I.wait = wp[2] || 0;
+    I.wait = wp[2] || 0; I.stopped = false;
   } else if (I.wait > 0) {
+    if (!I.stopped) { I.stopped = true; I.sniffT = 0.25; if (nearSpot() < HIDE_HEAR) audio.creak(0.12); }
     I.wait -= dt;
     const atSpot = wp[3] === 'spot';
     animateCrawler(o, t, false, 1, { look: atSpot ? camera.position : null });
@@ -2550,8 +2589,8 @@ function updateIntruder(dt, t) {
   // listening for you
   if (G.hide) {
     const H = G.hide, ns = nearSpot();
-    if (!H.holding && ns < 3.2) H.sus += dt * (ns < 1.6 ? 0.8 : 0.3);
-    else H.sus = Math.max(0, H.sus - dt * 0.15);
+    if (!H.holding && intruderListening() && H.listenT > 0.7) H.sus += dt * (ns < 1.8 ? 0.55 : 0.32);
+    else H.sus = Math.max(0, H.sus - dt * 0.12);
     if (H.sus > 1) caught();
   }
 }

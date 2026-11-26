@@ -54,8 +54,8 @@ synthesized live with Web Audio.
 - **Escalating evidence:** tracks in the regolith (day 2), hand prints in the window frost (day 3), claw-gouged camera lenses (day 4), photos of you asleep pinned above your bunk (day 5), a door that wasn't there (day 6), and a sample jar opened from the inside.
 - **Escalating sightings:** a photo, a camera feed, the horizon, standing under a floodlight, then inside the hab.
 - **It learns your habits:** whatever you do first each morning (cameras, crops, or going outside) becomes the trap on day 5.
-- **The colossus:** a smudge on the horizon on day 3, visibly closer every day, and the ground shakes harder.
-- **Set pieces:** the airlock that weighs two occupants (day 3); a radio mimic using the relief crew's callsign, spoken with text-to-speech (night 4, and opening the door has consequences); hiding in a locker or the bunk and holding your breath (night 5); a night-vision-only corridor (day 6); repairs that reset if you let go or look away (day 6 generator, day 7 beacon, long-exposure photos).
+- **The colossus:** on day 3 it is a low ridge on the eastern horizon, a mountain that isn't on any map. Each day more of it rises out of the far basin until it stands up, sheds the rock on its back and unfolds its legs (day 5). The ground shakes harder every day.
+- **Set pieces:** the airlock that weighs two occupants (day 3); a radio mimic using the relief crew's callsign, spoken with text-to-speech (night 4, and opening the door has consequences); hiding in a locker or the bunk and holding your breath whenever it stops to listen; its claws cover your breathing while it moves (night 5); a night-vision-only corridor (day 6); repairs that reset if you let go or look away (day 6 generator, day 7 beacon, long-exposure photos).
 - **Systems:** death rewinds to that morning; the flashlight battery drains faster near them; visor fog and cracks; sound sometimes comes from the wrong side; faces cut into the static; on day 7 the tape counter runs out and the recording jumps.
 
 ## Structure

@@ -106,7 +106,7 @@ export function boneSeg(len, r0, r1, { knob = 1.25, radial = 7, segs = 10, noise
     const k = Math.exp(-((((u - 0.0) / 0.08)) ** 2)) * (knob - 1) + Math.exp(-((((u - 1) / 0.07)) ** 2)) * (knob - 1) * 0.8;
     const m = Math.exp(-((((u - bulgeAt) / 0.2)) ** 2)) * bulge;
     const cap = Math.sqrt(Math.min(1, Math.min(u, 1 - u) / 0.035)); // rounded ends
-    return Math.max(0.0005, base * (1 + k + m) * (0.15 + 0.85 * cap));
+    return Math.max(0.0005, base * (1 + k + m) * (0.6 + 0.4 * cap));
   }, { radial, segs, noise, freq: 5, seed });
 }
 
