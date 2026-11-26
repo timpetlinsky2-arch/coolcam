@@ -33,6 +33,8 @@ export class AudioEngine {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.25;
     this.master.connect(sat).connect(tape).connect(comp).connect(ctx.destination);
+    // your own body (breath, pulse) bypasses the master, so it stays when the world goes silent
+    this.selfBus = this._g(1); this.selfBus.connect(sat);
 
     // noise colours
     this.white = this._buf(3, () => Math.random() * 2 - 1);
@@ -114,7 +116,44 @@ export class AudioEngine {
     al.connect(spk).connect(this.alarmGain);
     this.alarmGain.connect(this.master); this.alarmGain.connect(this._g(0.8)).connect(this.roomIn);
 
+    // tension layer: a rising filtered roar, a slow pulse that quickens, and a
+    // pair of high tones a semitone apart that creep in at the very top
+    this.tenGain = this._g(0);
+    const tn = this._loop(this.pink);
+    this.tenF = this._f('bandpass', 200, 2.5);
+    tn.connect(this.tenF).connect(this._g(0.5)).connect(this.tenGain);
+    const pulse = ctx.createOscillator(); pulse.frequency.value = 49; pulse.start();
+    this.pulseAmp = this._g(0);
+    this.pulseLfo = ctx.createOscillator(); this.pulseLfo.type = 'square'; this.pulseLfo.frequency.value = 0.8; this.pulseLfo.start();
+    const plg = this._g(0.5); this.pulseLfo.connect(plg).connect(this.pulseAmp.gain);
+    pulse.connect(this.pulseAmp).connect(this._f('lowpass', 110)).connect(this._g(0.9)).connect(this.tenGain);
+    this.highGain = this._g(0);
+    for (const f of [1760, 1864.7]) { const o = ctx.createOscillator(); o.frequency.value = f; o.start(); o.connect(this.highGain); }
+    this.highGain.connect(this.tenGain);
+    this.tenGain.connect(this.master); this.tenGain.connect(this._g(0.4)).connect(this.hallIn);
+    this.silent = false;
+
     this.ready = true;
+  }
+
+  // 0..1: how close the next horror is. Drives the tension bed.
+  setTension(k) {
+    if (!this.ready) return;
+    const t = this.now;
+    k = Math.max(0, Math.min(1, k));
+    this.tenGain.gain.setTargetAtTime(k * k * 0.22, t, 0.6);
+    this.tenF.frequency.setTargetAtTime(160 + k * k * 2400, t, 0.8);
+    this.pulseLfo.frequency.setTargetAtTime(0.7 + k * 2.6, t, 0.5);
+    this.highGain.gain.setTargetAtTime(k > 0.55 ? (k - 0.55) * 0.012 : 0, t, 1);
+  }
+  // the world drops out; only your breathing and pulse remain
+  silence(on, fade = 0.35) {
+    if (!this.ready || this.silent === on) return;
+    this.silent = on;
+    const t = this.now, g = this.master.gain;
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+    if (on) g.linearRampToValueAtTime(0.025, t + fade);
+    else g.linearRampToValueAtTime(0.9, t + 0.05);
   }
 
   // ---------------------------------------------------------- helpers ----
@@ -277,7 +316,7 @@ export class AudioEngine {
     }
     const lp = this._f('lowpass', inhale ? 3600 : 2400, 0.7);
     sum.connect(lp).connect(env);
-    this._out(env, { room: 0, dry: 1 });
+    env.connect(this.selfBus);
   }
 
   _heart(t, vol) {
@@ -286,7 +325,7 @@ export class AudioEngine {
       o.frequency.setValueAtTime(62, t + dt); o.frequency.exponentialRampToValueAtTime(38, t + dt + 0.14);
       const g = this._g(0); this._env(g, t + dt, 0.012, 0.22 * vol * v, 0.2);
       o.connect(this._f('lowpass', 120)).connect(g); o.start(t + dt); o.stop(t + dt + 0.3);
-      this._out(g, { room: 0 });
+      g.connect(this.selfBus);
     }
   }
 
@@ -375,13 +414,31 @@ export class AudioEngine {
   }
 
   // fist (or worse) on the outer hull: muffled metal resonance
-  knock(n = 3, vol = 0.6) {
+  knock(n = 3, vol = 0.6, pan = 0, gap = 0.38) {
     if (!this.ready) return;
     for (let i = 0; i < n; i++) {
-      const t = this.now + i * (0.38 + Math.random() * 0.12);
+      const t = this.now + i * (gap + Math.random() * 0.12);
       this._modal(t, [[96, 14, 1.4, 0.35], [151, 20, 1, 0.3], [238, 26, 0.7, 0.25], [339, 30, 0.45, 0.2], [517, 36, 0.25, 0.15], [802, 40, 0.12, 0.1]],
-        { vol: vol * (0.8 + Math.random() * 0.3), exc: 0.015, excFreq: 700, room: 0.8 });
+        { vol: vol * (0.8 + Math.random() * 0.3), exc: 0.015, excFreq: 700, room: 0.8, pan });
     }
+  }
+  // something heavy walking on the roof: dull, flexing thumps
+  roofStep(vol = 0.4, pan = 0) {
+    if (!this.ready) return;
+    const t = this.now;
+    this._modal(t, [[58, 10, 1.6, 0.4], [97, 14, 1, 0.3], [163, 18, 0.5, 0.25], [271, 22, 0.25, 0.2]], { vol, exc: 0.03, excFreq: 400, room: 0.9, pan });
+    if (Math.random() < 0.4) setTimeout(() => this.creak(vol * 0.5), 120);
+  }
+  // a fingernail on glass
+  tap(vol = 0.2, pan = 0) {
+    if (!this.ready) return;
+    this._modal(this.now, [[2650, 40, 1, 0.08], [3910, 50, 0.6, 0.06], [5230, 60, 0.35, 0.05], [890, 20, 0.3, 0.05]], { vol, exc: 0.002, excFreq: 9000, room: 0.4, pan });
+  }
+  // something mundane that lets you breathe out: a valve venting
+  release() {
+    if (!this.ready) return;
+    this.noiseBurst({ freq: 3800, q: 0.7, dur: 1.1, vol: 0.12, attack: 0.03, sweep: 2500, color: 'white' });
+    this.clunk(0.25);
   }
 
   // a violent impact on the hab wall: the jumpscare hit
@@ -617,6 +674,10 @@ export class AudioEngine {
   // everything at once, as loud as it gets
   jumpscare(vol = 1, pan = 0) {
     if (!this.ready) return;
+    // out of the silence, everything at once
+    this.silent = false;
+    this.master.gain.cancelScheduledValues(this.now); this.master.gain.setValueAtTime(1, this.now);
+    this.master.gain.setTargetAtTime(0.9, this.now + 1, 0.5);
     this.slam(vol, pan);
     this.screech(0.6 * vol, pan);
     this.staticBurst(0.5, 0.25 * vol);
