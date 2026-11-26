@@ -320,56 +320,148 @@ function orient(m, from, to) {
   m.quaternion.setFromUnitVectors(_Y, _tmp.subVectors(to, from).normalize());
 }
 
-export function animateCrawler(c, t, moving, speed = 1) {
+// Procedural animation. Feet are planted in world space and only move when
+// the body pulls too far from them, so nothing skates. On top of the gait:
+// laboured breathing, owl-like head snaps that lock onto `opt.look`, a jaw that
+// slowly unhinges while it stares, and a rearing, claw-reaching lunge (`opt.rage`).
+const _w = V3(0, 0, 0), _l = V3(0, 0, 0), _h = V3(0, 0, 0);
+const TROT = [0, 1, 1, 0], GALLOP = [0, 0, 1, 1];
+const smooth = (x) => x * x * (3 - 2 * x);
+export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
   const U = c.userData;
   const { tall, body, headPivot, jaw, limbs } = U;
-  const ph = t * (moving ? 6.5 * Math.max(0.6, speed) : 0);
+  const dt = U.lastT === undefined ? 0 : Math.min(0.1, Math.max(0, t - U.lastT));
+  U.lastT = t;
+  const rage = opt.rage || 0;
+  if (!U.init) {
+    U.init = true; headPivot.rotation.order = 'YXZ';
+    U.hy = 0; U.hx = 0; U.hz = 0; U.ty = 0; U.tx = 0; U.tz = 0.9; U.nextSnap = 0; U.stare = 0; U.gallop = 0;
+    U.feet = limbs.map(() => ({ p: V3(0, 0, 0), from: V3(0, 0, 0), to: V3(0, 0, 0), k: 1 }));
+    U.planted = false;
+  }
+  const fast = moving && speed > 0.95;
+  U.gallop += ((fast ? 1 : 0) - U.gallop) * Math.min(1, dt * 4);
+
+  // ---- body: breathing, crouch, gait-driven bob and roll ----
+  const br = Math.sin(t * (tall ? 1.1 : 1.6 + rage * 4)) * (0.5 + 0.5 * Math.sin(t * 0.37));
+  body.scale.set(1 + br * 0.03, 1 + br * 0.015, 1 + br * 0.02);
+  let lift = 0, rollL = 0;
+  if (!tall) U.feet.forEach((F, i) => { if (F.k < 1) { const s = Math.sin(F.k * Math.PI); lift += s; rollL += s * limbs[i].side; } });
   if (tall) {
     body.position.y = Math.sin(t * 0.9) * 0.015;
-    body.rotation.x = 0.06 + Math.sin(t * 0.4) * 0.02;
+    body.rotation.x = 0.06 + Math.sin(t * 0.4) * 0.02 - rage * 0.12;
     body.rotation.z = Math.sin(t * 0.3) * 0.03;
+  } else if (rage) {
+    // rear up onto the hind legs, chest thrust forward
+    body.position.y = 0.18 * rage + Math.sin(t * 30) * 0.01;
+    body.rotation.x = -0.45 * rage;
+    body.rotation.z = Math.sin(t * 23) * 0.04;
   } else {
-    body.position.y = moving ? -0.08 + Math.abs(Math.sin(ph)) * 0.07 : Math.sin(t * 1.3) * 0.018;
-    body.rotation.x = moving ? 0.1 : Math.sin(t * 0.6) * 0.03;
-    body.rotation.z = moving ? Math.sin(ph) * 0.06 : 0;
+    const crouch = moving ? -0.13 - U.gallop * 0.06 : -0.02;
+    body.position.y = crouch + lift * (0.05 + U.gallop * 0.05) + (moving ? 0 : br * 0.012);
+    body.rotation.x = moving ? 0.14 + U.gallop * Math.sin(t * 9 * speed) * 0.09 : 0.02 + br * 0.02;
+    body.rotation.z = moving ? rollL * 0.07 : 0;
   }
   body.updateMatrix();
-  // head: slow tilt with sudden twitches
+
+  // ---- head: snaps between fixations, unnatural roll, tracks a target ----
   if (Math.sin(t * 13.7) * Math.sin(t * 3.1) > 0.93 && t - U.twitch > 0.35) { U.twitch = t; U.tw = (Math.random() - 0.5) * 1.6; }
   const tw = t - U.twitch < 0.12 ? U.tw : 0;
-  if (tall) {
-    headPivot.rotation.z = 0.5 + Math.sin(t * 0.21) * 0.35 + tw * 0.3;
-    headPivot.rotation.y = Math.sin(t * 0.37) * 0.2 + tw * 0.4;
-  } else {
-    headPivot.rotation.z = (moving ? Math.sin(ph * 0.5) * 0.3 : 0.9 + Math.sin(t * 0.3) * 0.5) + tw * 0.4;
-    headPivot.rotation.y = Math.sin(t * 0.7) * 0.15 + tw;
-    headPivot.rotation.x = moving ? -0.25 : -0.1;
+  if (t >= U.nextSnap || dt === 0) {
+    // owls and insects don't sweep their gaze; they jump to a new fixation
+    U.nextSnap = t + (rage ? 0.08 : 0.25 + Math.random() * (opt.look ? 0.9 : 1.6));
+    if (opt.look) {
+      c.updateWorldMatrix(true, false);
+      body.updateMatrixWorld(true);
+      _l.copy(opt.look); body.worldToLocal(_l); _l.sub(headPivot.position);
+      U.ty = Math.max(-1.6, Math.min(1.6, Math.atan2(_l.x, _l.z)));
+      U.tx = Math.max(-0.9, Math.min(0.9, -Math.atan2(_l.y, Math.hypot(_l.x, _l.z))));
+      U.tz = (tall ? 0.6 : 1.1) + (Math.random() - 0.3) * 0.8;   // the curious, too-far tilt
+    } else {
+      U.ty = (Math.random() - 0.5) * (tall ? 0.6 : 1.2);
+      U.tx = moving ? -0.25 : (Math.random() - 0.5) * 0.4;
+      U.tz = moving ? (Math.random() - 0.5) * 0.4 : (tall ? 0.5 : 0.9) + (Math.random() - 0.5) * 0.9;
+    }
   }
-  // jaw: slow panting, gaping when it runs
-  const pant = Math.max(0, Math.sin(t * (tall ? 0.6 : 1.4))) * (tall ? 0.35 : 0.25);
-  jaw.rotation.x = moving ? 0.75 + Math.sin(ph * 2) * 0.25 : pant + (tw ? 0.6 : 0);
+  const snapK = Math.min(1, dt * (rage ? 40 : 22));
+  U.hy += (U.ty - U.hy) * snapK; U.hx += (U.tx - U.hx) * snapK; U.hz += (U.tz - U.hz) * snapK;
+  if (dt === 0) { U.hy = U.ty; U.hx = U.tx; U.hz = U.tz; }
+  headPivot.rotation.y = U.hy + tw * 0.6;
+  headPivot.rotation.x = U.hx + (rage ? -0.3 : 0);
+  headPivot.rotation.z = (rage ? Math.sin(t * 31) * 0.35 : U.hz) + tw * 0.4;
 
-  for (const L of limbs) {
+  // ---- jaw: panting, gaping as it runs, slowly unhinging while it stares ----
+  U.stare = opt.look && !moving ? Math.min(1, U.stare + dt * 0.12) : Math.max(0, U.stare - dt * 0.5);
+  const pant = Math.max(0, Math.sin(t * (tall ? 0.6 : 1.4))) * (tall ? 0.3 : 0.22);
+  let jw = moving ? 0.6 + U.gallop * 0.3 + Math.sin(t * 13 * speed) * 0.15 : pant + U.stare * 0.75 + (tw ? 0.5 : 0);
+  if (rage) jw = 1.15 + Math.sin(t * 47) * 0.08;
+  jaw.rotation.x = jw;
+
+  // ---- limbs ----
+  if (!tall) c.updateWorldMatrix(true, false);
+  const pattern = U.gallop > 0.5 ? GALLOP : TROT;
+  const stepDur = moving ? Math.max(0.11, 0.3 / Math.max(0.5, speed)) : 0.22;
+  const stride = moving ? 0.32 + U.gallop * 0.3 : 0;
+  // world-space foot targets; the gait group with the worst error steps next
+  const TG = U.tg || (U.tg = limbs.map(() => V3(0, 0, 0)));
+  let busy = -1;
+  if (!tall) {
+    const thresh = moving ? 0.36 + U.gallop * 0.25 : 0.16;
+    const err = [0, 0];
+    limbs.forEach((L, i) => {
+      TG[i].copy(L.rest); TG[i].z += stride * (i < 2 ? 1 : 0.8); c.localToWorld(TG[i]);
+      const F = U.feet[i];
+      if (!U.planted || F.p.distanceToSquared(TG[i]) > 9) { F.p.copy(TG[i]); F.k = 1; }
+      if (F.k < 1) busy = pattern[i];
+      else err[pattern[i]] = Math.max(err[pattern[i]], F.p.distanceTo(TG[i]));
+    });
+    if (busy === -1 && !rage) {
+      const g = err[0] >= err[1] ? 0 : 1;
+      if (err[g] > thresh) limbs.forEach((L, i) => {
+        const F = U.feet[i];
+        if (pattern[i] === g && F.p.distanceTo(TG[i]) > thresh * 0.4) { F.from.copy(F.p); F.to.copy(TG[i]); F.k = 0; }
+      });
+    }
+  }
+  limbs.forEach((L, i) => {
     _S.copy(L.shoulder).applyMatrix4(body.matrix);
     const f = L.foot.copy(L.rest);
-    if (moving && !tall) {
-      const p = ph + L.phase;
-      f.z += Math.sin(p) * 0.38;
-      f.y += Math.max(0, Math.cos(p)) * 0.22;
-    } else if (tall && L.kind === 'hand') {
-      f.x += Math.sin(t * 0.5 + L.side) * 0.05;
-      f.z += Math.sin(t * 0.33 + L.side * 2) * 0.08;
-      f.y += Math.sin(t * 0.7 + L.side) * 0.03;
-    } else if (!moving && !tall) {
-      f.y += Math.max(0, Math.sin(t * 2.3 + L.phase * 3) - 0.9) * 0.6; // fingers drum
+    if (tall) {
+      if (L.kind === 'hand') {
+        f.x += Math.sin(t * 0.5 + L.side) * 0.05;
+        f.z += Math.sin(t * 0.33 + L.side * 2) * 0.08 + rage * 0.9;
+        f.y += Math.sin(t * 0.7 + L.side) * 0.03 + rage * 1.6;
+        if (Math.sin(t * 7.3 + L.side * 4) > 0.97) f.y += 0.06; // fingers spasm
+      }
+    } else if (rage && i < 2) {
+      // forelimbs rise and reach, claws spread toward the target
+      f.set(L.rest.x * 0.55, 1.3 + Math.sin(t * 19 + i) * 0.06, L.rest.z + 0.6);
+    } else {
+      const F = U.feet[i];
+      _w.copy(TG[i]);
+      if (F.k < 1) {
+        F.k = Math.min(1, F.k + dt / stepDur);
+        F.to.lerp(_w, 0.3);
+        const e = smooth(F.k);
+        F.p.lerpVectors(F.from, F.to, e);
+        _h.set(0, Math.sin(F.k * Math.PI) * (0.18 + U.gallop * 0.14) * c.scale.y, 0);
+        F.p.add(_h);
+        f.copy(F.p); c.worldToLocal(f);
+        F.p.sub(_h);
+        if (F.k >= 1 && opt.onPlant) opt.onPlant(i);
+      } else {
+        f.copy(F.p); c.worldToLocal(f);
+        if (!moving) f.y += Math.max(0, Math.sin(t * 2.3 + L.phase * 3) - 0.9) * 0.6; // fingers drum
+      }
     }
     solveIK(_S, f, L.L1, L.L2, L.pole, _E);
     orient(L.up, _S, _E);
     orient(L.lo, _E, f);
     L.hand.position.copy(f);
-    if (L.kind === 'hand') L.hand.rotation.set(0.15, L.side * 0.4, 0);
-    else L.hand.rotation.set(0, Math.atan2(L.rest.x * 0.5, L.rest.z > 0 ? 1 : -1), 0);
-  }
+    if (L.kind === 'hand') L.hand.rotation.set(0.15 - rage * 1.2, L.side * 0.4, 0);
+    else L.hand.rotation.set(rage && i < 2 ? -1.1 : 0, Math.atan2(L.rest.x * 0.5, L.rest.z > 0 ? 1 : -1), 0);
+  });
+  if (!tall) U.planted = true;
 }
 
 // ------------------------------------------------------------ astronaut ----

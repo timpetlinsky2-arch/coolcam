@@ -84,7 +84,7 @@ for (let i = 0; i < 9; i++) {
 const watcher = { obj: makeCrawler(true), mode: 'off', pos: V(), seenT: 0, t: 0 };
 watcher.obj.visible = false; scene.add(watcher.obj);
 const windowFace = makeCrawler(true);
-windowFace.scale.setScalar(0.56); windowFace.visible = false; scene.add(windowFace);
+windowFace.scale.setScalar(1.05); windowFace.visible = false; scene.add(windowFace);
 
 // ghosts: layer 1 only — visible in photos and on camera feeds, never to the naked eye
 function ghost(tall, scale = 1, mat = GHOST_SKIN) {
@@ -135,6 +135,7 @@ const G = {
   mode: 'title', day: 1, done: new Set(), carrying: false, hold: {}, dayT: 0, clock: 0,
   glitch: 0, shake: 0, flashA: 0, flicker: 0, nextEvt: 25, nextBoom: 20, oneShot: {},
   integrity: 3, flashlight: false, camIdx: 0, camSeen: new Set(), titleT: 0, cineT: 0,
+  camDead: new Set(), scare: null, blackout: false, fear: 0, fovKick: 0, windowT: -1,
 };
 const P = { pos: V(-4.5, 0, -1), yaw: -Math.PI / 2, pitch: 0, inside: true, bob: 0, stepAcc: 0, speed: 0 };
 
@@ -495,6 +496,11 @@ function openComms() {
   const d = DAYS[G.day];
   audio.chirp(); audio.staticBurst(0.5, 0.12);
   const text = garble(d.comms.text, d.comms.garble || 0);
+  if (G.day === 6 && !G.oneShot.commsScream) {
+    // something screams down the line, using the controller's voice
+    G.oneShot.commsScream = true;
+    setTimeout(() => { if (G.mode === 'overlay') { jumpscare({ vol: 0.85 }); audio.staticBurst(1.6, 0.3); } }, 3200);
+  }
   openOverlay({
     title: `▶ INCOMING — ${d.comms.from}`, text, typed: true,
     onClose: () => {
@@ -512,6 +518,15 @@ function tendCrops() {
   audio.noiseBurst({ freq: 1200, q: 0.6, dur: 0.8, vol: 0.06, attack: 0.1 });
   say(text.replace(/\n/g, ' '), 6.5);
   if (G.day >= 5) { audio.sting(); G.glitch = 0.4; }
+  if (G.day === 2 && !G.oneShot.slam) {
+    // nothing has happened yet. Then something hits the wall beside you.
+    G.oneShot.slam = true;
+    setTimeout(() => {
+      if (G.day !== 2 || !P.inside) return;
+      audio.slam(1, -0.6); G.shake = 0.9; G.flicker = 1.4; G.glitch = 0.9; G.fovKick = 1;
+      setTimeout(() => say('JESUS. Something just hit the hull. Right beside the rack.', 5, true), 1200);
+    }, 4200 + Math.random() * 3000);
+  }
 }
 
 function useMicroscope() {
@@ -521,7 +536,11 @@ function useMicroscope() {
     audio.beep(600, 0.15, 0.05, 'sine');
     openOverlay({
       title: `MICROSCOPE — SAMPLE ${DAYS[G.day].site}-${G.day}`, media: drawMicro(G.day), text: DAYS[G.day].micro,
-      onClose: () => { completeTask('analyze'); if (G.day >= 3) { G.glitch = 0.35; audio.whisper(); } },
+      onClose: () => {
+        completeTask('analyze');
+        if (G.day >= 3) { G.glitch = 0.35; audio.whisper(); }
+        if (G.day === 3) setTimeout(() => { if (G.day === 3 && P.inside && G.mode === 'play') startScare('blackout'); }, 5000 + Math.random() * 4000);
+      },
     });
   } else if (hasOpen('inspect_container')) {
     audio.sting(); G.glitch = 0.6;
@@ -693,7 +712,8 @@ function beginDay(d) {
   G.day = d; G.done = new Set(); G.carrying = false; G.hold = {};
   G.dayT = 0; G.clock = 7 * 3600 + 5 * 60; G.oneShot = {};
   G.nextEvt = 30 + Math.random() * 20; G.nextBoom = 12;
-  G.integrity = 3; G.camSeen = new Set();
+  G.integrity = 3; G.camSeen = new Set(); G.camDead = new Set(); G.camSwitches = 0; G.outT = 0;
+  if (G.scare) endScare();
   subQ.length = 0; curSub = null; $('subtitle').innerHTML = '';
   P.pos.set(-4.4, 0, -1.6); P.yaw = -Math.PI / 2 - 0.3; P.pitch = 0; P.inside = true;
   toggleLight(d === 6);
@@ -835,8 +855,7 @@ function resolveCircle(pos, r, includeCircles = true) {
 
 function hitPlayer(c) {
   G.integrity--;
-  G.glitch = 1.4; G.shake = 0.8;
-  audio.screech(0.35); redFlash();
+  jumpscare({ vol: 0.9 });
   const a = Math.random() * Math.PI * 2;
   placeCrawler(c, P.pos.x + Math.cos(a) * 34, P.pos.z + Math.sin(a) * 34);
   c.grace = 2;
@@ -868,7 +887,7 @@ function updateCreatures(dt, t) {
     w.obj.visible = !P.inside;
     w.obj.position.copy(w.pos);
     w.obj.rotation.y = Math.atan2(P.pos.x - w.pos.x, P.pos.z - w.pos.z);
-    animateCrawler(w.obj, t, false);
+    animateCrawler(w.obj, t, false, 1, { look: camera.position });
     const dist = w.pos.distanceTo(P.pos);
     if (!P.inside && isSeen(w.pos, 200, 3)) w.seenT += dt;
     if (!P.inside && (w.seenT > 1.6 || dist < 32)) {
@@ -888,7 +907,7 @@ function updateCreatures(dt, t) {
       c.obj.visible = true;
       c.yaw = Math.atan2(dx, dz);
       if (!P.inside && dist < 15) {
-        G.glitch = 0.8; audio.staticBurst(0.4, 0.15);
+        G.glitch = 0.8; audio.staticBurst(0.4, 0.15); audio.chatter(0.3, panOf(c.pos));
         const a = Math.random() * Math.PI * 2, r = 38 + Math.random() * 12;
         placeCrawler(c, Math.cos(a) * r, Math.sin(a) * r);
       }
@@ -913,7 +932,7 @@ function updateCreatures(dt, t) {
         const seen = isSeen(c.pos, 70);
         c.yaw = Math.atan2(dx, dz);
         if (!seen && c.grace <= 0) {
-          spd = d === 7 ? 3.7 : 3.1;
+          spd = d === 7 ? 4.6 : 3.9;
           c.pos.x += dx / dist * spd * dt; c.pos.z += dz / dist * spd * dt;
           moving = true;
         }
@@ -924,29 +943,183 @@ function updateCreatures(dt, t) {
     }
     c.obj.position.copy(c.pos);
     c.obj.rotation.y = c.yaw;
-    animateCrawler(c.obj, c.t, moving, spd / 3);
+    const huntOut = c.mode === 'hunt' && !P.inside && G.mode === 'play';
+    const rage = huntOut && dist < 3 ? clamp((3 - dist) / 1.5, 0, 1) : 0;
+    animateCrawler(c.obj, c.t, moving && !rage, spd / 3, { look: c.mode !== 'run' && !moving ? camera.position : null, rage });
     if (!P.inside && c.obj.visible) nearest = Math.min(nearest, dist);
+    // you hear them before you see them: skittering, chattering, rattling breath
+    if (c.obj.visible && !P.inside && dist < 26 && G.mode === 'play') {
+      c.snd = (c.snd ?? Math.random()) - dt;
+      if (c.snd <= 0) {
+        const pan = panOf(c.pos), v = clamp(1 - dist / 26, 0, 1);
+        if (moving) { audio.skitter(0.25 * v, pan); c.snd = 0.28 + Math.random() * 0.25; if (Math.random() < 0.12) audio.chatter(0.25 * v, pan); }
+        else { if (Math.random() < 0.5) audio.chatter(0.22 * v, pan); else audio.growl(0.22 * v, pan); c.snd = 2 + Math.random() * 4; }
+      }
+    }
   }
   // proximity interference — the tape degrades when they are close
   if (nearest < 14) G.glitch = Math.max(G.glitch, (14 - nearest) / 14 * 0.3);
+  G.fear = clamp((22 - nearest) / 16, 0, 1);
+}
+
+// ------------------------------------------------------------ jumpscares ----
+const scareFig = makeCrawler(true); scareFig.scale.setScalar(0.5); scareFig.visible = false; scene.add(scareFig);
+const lunger = makeCrawler(false); lunger.visible = false; scene.add(lunger);
+const _sv = V(0, 0, 0), _sf = V(0, 0, 0), _hw = V(0, 0, 0);
+
+// -1 (left) .. 1 (right) relative to where the player is looking
+function panOf(pos) {
+  _sv.subVectors(pos, camera.position); _sv.y = 0; _sv.normalize();
+  return clamp(_sv.x * Math.cos(P.yaw) - _sv.z * Math.sin(P.yaw), -1, 1);
+}
+// helmet strobe: lights the thing in your face for the few frames that matter
+const scareLight = new THREE.PointLight(0xe4ecff, 0, 10, 1.4);
+scareLight.position.set(0, 0.35, 0.2); camera.add(scareLight);
+function jumpscare({ vol = 1, pan = 0, red = true, reach = 0 } = {}) {
+  scareLight.position.z = 0.2 - reach; // throw the strobe out to whatever is further away
+  audio.jumpscare(vol, pan);
+  // keep the picture readable on the hit; the tape tears afterwards
+  G.glitch = Math.max(G.glitch, 0.12); G.shake = Math.max(G.shake, 1.1); G.fovKick = 1; G.scareLit = 1;
+  G.tearAt = time + 0.7; G.redAt = red ? time + 0.15 : 0;
+  navigator.vibrate?.(280);
+}
+// put a creature's face `dist` metres in front of a viewpoint, staring into it
+function faceInto(obj, eye, fwd, dist, t, rage = 1) {
+  _sf.copy(fwd); _sf.y = 0; _sf.normalize();
+  obj.position.set(eye.x + _sf.x * (dist + 0.8), obj.position.y, eye.z + _sf.z * (dist + 0.8));
+  obj.rotation.y = Math.atan2(-_sf.x, -_sf.z);
+  animateCrawler(obj, t, false, 1, { look: eye, rage });
+  obj.updateMatrixWorld(true);
+  obj.userData.head.getWorldPosition(_hw);
+  const tx = eye.x + fwd.x * dist, ty = eye.y + fwd.y * dist - 0.05, tz = eye.z + fwd.z * dist;
+  obj.position.x += tx - _hw.x; obj.position.y += ty - _hw.y; obj.position.z += tz - _hw.z;
+}
+function startScare(kind, extra = {}) {
+  if (G.oneShot['scare_' + kind] || G.scare) return;
+  G.oneShot['scare_' + kind] = true;
+  G.scare = { kind, t: 0, stage: 0, ...extra };
+}
+function endScare() {
+  scareFig.visible = false; lunger.visible = false; G.blackout = false; G.scare = null;
+}
+
+function updateScares(dt, t) {
+  const d = G.day;
+  // triggers that depend on where the player is
+  if (G.mode === 'play' && !P.inside) G.outT = (G.outT || 0) + dt;
+  if (d === 5 && G.mode === 'play' && !P.inside && G.outT > 22 && !G.scare) {
+    // something crouches behind you; it waits for you to turn around
+    camera.getWorldDirection(_fwd); _fwd.y = 0; _fwd.normalize();
+    _sv.set(P.pos.x - _fwd.x * 2.6, 0, P.pos.z - _fwd.z * 2.6);
+    resolveCircle(_sv, 0.7);
+    if (Math.hypot(_sv.x - P.pos.x, _sv.z - P.pos.z) > 1.8) {
+      lunger.position.set(_sv.x, terrainHeight(_sv.x, _sv.z), _sv.z);
+      lunger.rotation.y = Math.atan2(P.pos.x - _sv.x, P.pos.z - _sv.z);
+      startScare('behind');
+      if (G.scare) { lunger.visible = true; lunger.userData.planted = false; }
+    }
+  }
+  const S = G.scare;
+  if (!S) return;
+  S.t += dt;
+  if (S.kind === 'blackout') {
+    if (!P.inside) { endScare(); return; }
+    if (S.stage === 0) { S.stage = 1; G.blackout = true; audio.thud(40, 0.7); audio.creak(0.3); }
+    if (S.stage === 1 && S.t > 1.3) { S.stage = 2; audio.whisper(); }
+    if (S.stage === 2 && S.t > 2.6) {
+      // the lights come back... and it is right there
+      S.stage = 3; G.blackout = false;
+      camera.getWorldDirection(_fwd);
+      scareFig.position.y = 0.1;
+      faceInto(scareFig, camera.position, _fwd, 0.85, t);
+      scareFig.visible = true;
+      jumpscare({ vol: 1 });
+    }
+    if (S.stage === 3) animateCrawler(scareFig, t, false, 1, { look: camera.position, rage: 0.6 });
+    if (S.stage === 3 && S.t > 3.15) { S.stage = 4; G.blackout = true; scareFig.visible = false; }
+    if (S.stage === 4 && S.t > 3.9) {
+      endScare(); G.flicker = 0.6;
+      setTimeout(() => say('No. No no no. There is NOTHING in here with me.', 4.5, true), 600);
+    }
+  } else if (S.kind === 'behind') {
+    if (P.inside || G.mode !== 'play') { endScare(); return; }
+    const dist = Math.hypot(lunger.position.x - P.pos.x, lunger.position.z - P.pos.z);
+    if (S.stage === 0) {
+      animateCrawler(lunger, t, false, 1, { look: camera.position });
+      if (S.t > 0.6 && !S.g1) { S.g1 = true; audio.growl(0.35, panOf(lunger.position)); }
+      if (S.t > 4 && !S.g2) { S.g2 = true; audio.chatter(0.35, panOf(lunger.position)); }
+      if (S.t > 8 && !S.g3) { S.g3 = true; audio.growl(0.5, panOf(lunger.position)); }
+      if (isSeen(lunger.position, 8, 1.0)) { S.stage = 1; S.t0 = S.t; jumpscare({ vol: 1, pan: panOf(lunger.position) }); }
+      else if (S.t > 16) { endScare(); }
+    }
+    if (S.stage === 1) {
+      // it lunges into your visor
+      const k = Math.min(1, (S.t - S.t0) / 0.22);
+      if (dist > 0.95) {
+        lunger.position.x += (P.pos.x - lunger.position.x) * k * 0.5;
+        lunger.position.z += (P.pos.z - lunger.position.z) * k * 0.5;
+        lunger.position.y = terrainHeight(lunger.position.x, lunger.position.z);
+      }
+      lunger.rotation.y = Math.atan2(P.pos.x - lunger.position.x, P.pos.z - lunger.position.z);
+      animateCrawler(lunger, t, false, 1, { look: camera.position, rage: 1 });
+      if (S.t - S.t0 > 0.55) {
+        G.glitch = 1.4; audio.staticBurst(0.8, 0.25); endScare();
+        setTimeout(() => say('IT WAS RIGHT BEHIND ME. It was breathing on my visor.', 5, true), 700);
+      }
+    }
+  } else if (S.kind === 'camlunge') {
+    if (G.mode !== 'cams' || G.camIdx !== S.cam) { endScare(); return; }
+    const sc = W.secCams[S.cam].cam;
+    sc.getWorldPosition(_sv); sc.getWorldDirection(_fwd);
+    if (S.stage === 0) {
+      S.stage = 1;
+      S.from = V(_sv.x + _fwd.x * 16, 0, _sv.z + _fwd.z * 16);
+      lunger.visible = true; lunger.userData.planted = false;
+      audio.skitter(0.25, 0);
+    }
+    if (S.stage === 1) {
+      const k = Math.min(1, S.t / 1.1);
+      const x = S.from.x + (_sv.x + _fwd.x * 3 - S.from.x) * k, z = S.from.z + (_sv.z + _fwd.z * 3 - S.from.z) * k;
+      lunger.position.set(x, terrainHeight(x, z), z);
+      lunger.rotation.y = Math.atan2(_sv.x - x, _sv.z - z);
+      animateCrawler(lunger, t, true, 1.6);
+      if (Math.random() < dt * 8) audio.skitter(0.3, 0);
+      if (k >= 1) { S.stage = 2; S.t0 = S.t; faceInto(lunger, _sv, _fwd, 0.55, t); jumpscare({ vol: 1 }); }
+    }
+    if (S.stage === 2) {
+      faceInto(lunger, _sv, _fwd, 0.55, t);
+      if (S.t - S.t0 > 0.6) {
+        G.camDead.add(S.cam); lunger.visible = false; endScare();
+        audio.staticBurst(1.2, 0.2); viewCam();
+        setTimeout(() => say('It broke the camera. It KNEW I was watching.', 4.5, true), 900);
+      }
+    }
+  }
 }
 
 // window scare (inside, facing east window)
 function updateWindowScare(dt) {
   const d = G.day;
+  if (G.windowT >= 0 && windowFace.visible) {
+    // slams into the glass, hands first, then claws at it
+    G.windowT += dt;
+    // pressed against the glass at eye level, staring in
+    _sf.set(1, 0, 0);
+    faceInto(windowFace, camera.position, _sf, 7.3 - camera.position.x + Math.max(0, 0.6 - G.windowT * 6), time, 0.3);
+    if (G.windowT > 0.75 && G.flicker <= 0) G.flicker = 0.5;
+    if (G.windowT > 1.1) { windowFace.visible = false; G.windowT = -1; say('IT WAS AT THE WINDOW.', 3.5, true); }
+  }
   const key = 'window';
   if (!P.inside || G.oneShot[key] || !(d === 4 || d === 5)) return;
   if (d === 4 && !G.done.has('cams')) return;
   camera.getWorldDirection(_fwd);
-  if (P.pos.x > 1.5 && _fwd.x > 0.85 && Math.abs(P.pos.z) < 3) {
+  if (P.pos.x > 3.6 && _fwd.x > 0.85 && Math.abs(P.pos.z) < 3) {
     G.oneShot[key] = true;
     windowFace.visible = true;
     windowFace.position.set(7.55, 0, clamp(P.pos.z, -1.5, 1.5));
     windowFace.rotation.y = -Math.PI / 2;
-    animateCrawler(windowFace, 0, false);
-    audio.sting(); G.glitch = 0.8; G.shake = 0.2;
-    setTimeout(() => { G.flicker = 0.8; }, 700);
-    setTimeout(() => { windowFace.visible = false; say('IT WAS AT THE WINDOW.', 3.5, true); }, 1100);
+    G.windowT = 0;
+    jumpscare({ vol: 0.9, reach: Math.max(0, 7.2 - P.pos.x + 0.2) });
   }
 }
 
@@ -966,7 +1139,10 @@ function enterCams() {
 function switchCam(dir) {
   G.camIdx = (G.camIdx + dir + 4) % 4;
   audio.staticBurst(0.2, 0.1); G.glitch = Math.max(G.glitch, 0.5);
+  G.camSwitches = (G.camSwitches || 0) + 1;
   viewCam();
+  // day 5: the third feed you flick to has something on it, coming fast
+  if (G.day === 5 && G.camSwitches >= 3 && G.camIdx !== 2 && !G.camDead.has(G.camIdx)) startScare('camlunge', { cam: G.camIdx });
 }
 function viewCam() {
   const i = G.camIdx, d = G.day;
@@ -974,7 +1150,7 @@ function viewCam() {
   sc.cam.aspect = innerWidth / innerHeight; sc.cam.updateProjectionMatrix();
   $('cam-name').textContent = sc.name + (i === 2 ? '' : '  · IR');
   ALL_GHOSTS.forEach((g) => (g.visible = false));
-  const noSig = d === 6 && (i === 0 || i === 1);
+  const noSig = (d === 6 && (i === 0 || i === 1)) || G.camDead.has(i);
   $('cam-nosig').classList.toggle('hidden', !noSig);
   if (d === 3 && i === 0) G_SOLAR.visible = true;
   if (d === 4 && i === 2) {
@@ -1250,8 +1426,8 @@ function updatePlayer(dt) {
   const mag = Math.min(1, Math.hypot(mx, mz));
   if (mag > 0.01) { const n = Math.hypot(mx, mz); mx = mx / n * mag; mz = mz / n * mag; }
   const run = keys.ShiftLeft || keys.ShiftRight;
-  const base = P.inside ? 2.6 : 3.2;
-  const speed = base * (run ? 1.45 : 1) * mag;
+  const base = P.inside ? 3.2 : 4.3;
+  const speed = base * (run ? 1.6 : 1) * mag;
   const sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
   const vx = (-sy * mz + cy * mx) * speed, vz = (-cy * mz - sy * mx) * speed;
   P.pos.x += vx * dt; P.pos.z += vz * dt;
@@ -1311,12 +1487,12 @@ function updateLights(dt, t) {
   let f = 1;
   if (G.flicker > 0) f = Math.random() < 0.5 ? 0.05 : 0.6 + Math.random() * 0.4;
   if (d >= 5 && Math.random() < 0.004) G.flicker = 0.25;
-  const power = G.powerOut ? 0 : 1;
+  const power = G.powerOut || G.blackout ? 0 : 1;
   const base = d === 7 ? 0.55 : 1;
-  W.habLights.forEach((l) => (l.intensity = 7 * f * power * base));
+  W.habLights.forEach((l) => (l.intensity = 4.6 * f * power * base));
   W.ceilMat.color.setScalar(0.08 + 0.92 * f * power * base);
-  W.growLight.intensity = (d >= 6 ? 0.8 : 2.5) * f * power;
-  W.consoleLight.intensity = power ? 1.2 * f : 0.15;
+  W.growLight.intensity = (d >= 6 ? 0.6 : 1.8) * f * power;
+  W.consoleLight.intensity = power ? 1.0 * f : (G.blackout ? 0 : 0.15);
   const alarm = (d === 5 && !G.done.has('patch_hull')) || G.powerOut;
   const pulse = (Math.sin(t * 4) * 0.5 + 0.5);
   W.alarmLight.intensity = alarm ? 5 * pulse : 0;
@@ -1324,7 +1500,7 @@ function updateLights(dt, t) {
   audio.setAlarm(d === 5 && !G.done.has('patch_hull') && P.inside && G.mode === 'play');
   W.commLamp.visible = hasOpen('comms') ? Math.sin(t * 6) > 0 : true;
   W.commLamp.material.color.setHex(hasOpen('comms') ? 0xffaa00 : 0x224411);
-  flash.intensity = G.flashlight ? (P.inside ? 14 : 75) * (G.flicker > 0 && !P.inside ? f : 1) : 0;
+  flash.intensity = G.flashlight && !G.blackout ? (P.inside ? 14 : 75) * (G.flicker > 0 && !P.inside ? f : 1) : 0;
   // floodlights run off the generator
   const fp = G.powerOut ? 0 : (d === 7 ? 0.75 : 1);
   W.floods.forEach((fl, i) => {
@@ -1446,9 +1622,18 @@ function frame() {
   updateVHS(dt, t);
   if (G.mode !== 'title' && G.mode !== 'screen') updateOSD();
 
+  G.fovKick = Math.max(0, (G.fovKick || 0) - dt * 3);
+  G.scareLit = Math.max(0, (G.scareLit || 0) - dt * 1.4);
+  if (G.tearAt && time >= G.tearAt) { G.tearAt = 0; G.glitch = Math.max(G.glitch, 1.1); }
+  if (G.redAt && time >= G.redAt) { G.redAt = 0; redFlash(); }
+  scareLight.intensity = G.scareLit > 0 && G.mode !== 'cams' ? (Math.random() < 0.7 ? 26 : 3) * Math.min(1, G.scareLit * 2.5) : 0;
+  const fov = 72 - Math.sin(Math.min(1, G.fovKick) * Math.PI) * 16;
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  updateScares(dt, t);
   audio.setAmbience({
+    fear: G.mode === 'play' || G.mode === 'cams' ? G.fear : 0,
     inside: P.inside && G.mode !== 'title',
-    hum: P.inside && !G.powerOut && G.mode !== 'title' && G.mode !== 'end',
+    hum: P.inside && !G.powerOut && !G.blackout && G.mode !== 'title' && G.mode !== 'end',
     intensity: G.mode === 'title' ? 0.1 : clamp((G.day - 1) / 6 + (G.mode === 'cine' ? 0.4 : 0), 0, 1.2),
     breathing: !P.inside && (G.mode === 'play' || G.mode === 'cine'),
   });
@@ -1465,7 +1650,7 @@ function frame() {
 }
 
 // debug hooks for automated testing
-window.__selene = { crawlers, G_BEHIND, ALL_GHOSTS, renderer, G, P, beginDay, startCinematic, completeTask, enterCams, takePhoto, W, camera, showDayCard };
+window.__selene = { exitCams, audio, startScare, lunger, scareFig, switchCam, crawlers, G_BEHIND, ALL_GHOSTS, renderer, G, P, beginDay, startCinematic, completeTask, enterCams, takePhoto, W, camera, showDayCard };
 
 applyDayState();
 showTitle();

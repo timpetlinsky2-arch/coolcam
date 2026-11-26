@@ -69,7 +69,7 @@ void main() {
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(vec3(l), col, 0.78);
   col *= vec3(1.03, 0.99, 0.94);
-  col = col * 0.9 + 0.03;
+  col = pow(max(col, 0.0), vec3(1.12)) * 0.9 + 0.012; // crushed blacks: the dark stays dark
   col = mix(col, col * vec3(1.35, 0.35, 0.3) + vec3(0.06, 0.0, 0.0), uRed);
   // infrared camera: monochrome, hot, slightly green
   float li = pow(max(l, 0.0), 0.85) * 1.2;

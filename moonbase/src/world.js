@@ -142,16 +142,16 @@ export function buildWorld(scene) {
   // No sun: faint starlight from overhead and a cold ambient fill.
   const sunDir = new THREE.Vector3(-0.25, 1, 0.35).normalize();
   W.sunDir = sunDir;
-  const sun = new THREE.DirectionalLight(0x8090c0, 0.22);
+  const sun = new THREE.DirectionalLight(0x8090c0, 0.13);
   scene.add(sun, sun.target);
   W.sun = sun;
-  const hemi = new THREE.HemisphereLight(0x2c3650, 0x08080a, 0.9);
+  const hemi = new THREE.HemisphereLight(0x2c3650, 0x08080a, 0.5);
   scene.add(hemi);
   W.hemi = hemi;
   // camera feeds and survey photos use IR illuminators / long exposures
   W.setIR = (k) => {
-    sun.intensity = 0.22 + k * 1.4;
-    hemi.intensity = 0.9 + k * 5;
+    sun.intensity = 0.13 + k * 1.5;
+    hemi.intensity = 0.5 + k * 5.4;
     hemi.color.setHex(k ? 0x9aa4b4 : 0x2c3650);
   };
 
@@ -969,7 +969,7 @@ export function buildWorld(scene) {
     ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
   }, null);
   W.glowTex = glowTex;
-  const flood = (x, z, h, tx, tz, intensity = 26) => {
+  const flood = (x, z, h, tx, tz, intensity = 17) => {
     const y = terrainHeight(x, z);
     cyl(SB, 0.07, h, metal, x, y + h / 2, z, 0, 0, 0, 6);
     box(SB, 0.6, 0.06, 0.06, metal, x, y + h, z);

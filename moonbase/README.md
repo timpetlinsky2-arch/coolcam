@@ -57,7 +57,7 @@ synthesized live with Web Audio.
 - `src/creatures.js`: crawlers, watchers, the colossus, the relief lander, the astronaut avatar
 - `src/kit.js`: modelling helpers (organic tube sweeps, noise displacement, procedural textures, static mesh batching)
 - `src/vhs.js`: low-resolution render target + VHS tape shader (including the infrared camera mode); photo capture
-- `src/audio.js`: procedural soundscape (drones, hiss, breathing, footfalls, groans, screeches)
+- `src/audio.js`: procedural soundscape: modal-synthesis impacts and footsteps, formant-synthesised screams, whispers and breathing, coloured-noise beds and convolution reverb
 - `src/story.js`: all narrative text
 - `lib/three.module.min.js`: Three.js r160 (MIT, see `lib/THREE_LICENSE`)
 
