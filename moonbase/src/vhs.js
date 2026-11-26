@@ -18,6 +18,11 @@ uniform float uRewind;   // 0..1 rewind scroll
 uniform float uDark;     // 0..1 fade to black
 uniform float uRed;      // 0..1 red alarm tint
 uniform float uIR;       // 0..1 infrared night-vision feed
+uniform sampler2D tFace; // the thing's face, for frames that shouldn't be there
+uniform float uFace;     // 0..1 strength
+uniform float uFaceMode; // 0 = buried in the static, 1 = a cut-in frame
+uniform vec2 uFaceOff;
+uniform float uFog;      // 0..1 visor condensation
 uniform vec2 uRes;
 varying vec2 vUv;
 
@@ -87,6 +92,14 @@ void main() {
   float sp = step(0.9975 - uGlitch * 0.02, rand(vec2(floor(vUv.y * uRes.y * 0.5), floor(t * 24.0))));
   col += sp * step(0.5, rand(vec2(floor(vUv.x * 40.0), t))) * 0.55;
 
+  // visor fog: blurred, milky edges that creep inward
+  if (uFog > 0.0) {
+    float fr = length((vUv - 0.5) * vec2(1.35, 1.0));
+    float fn = rand(floor(vUv * vec2(26.0, 16.0))) * 0.5 + rand(floor(vUv * vec2(9.0, 6.0))) * 0.5;
+    float fm = smoothstep(0.42 - uFog * 0.3, 0.75 - uFog * 0.25, fr + (fn - 0.5) * 0.18) * min(1.0, uFog * 1.4);
+    vec3 fb = (sampleCol(uv + vec2(0.007, 0.005)) + sampleCol(uv - vec2(0.007, 0.005)) + sampleCol(uv + vec2(-0.006, 0.007)) + sampleCol(uv + vec2(0.006, -0.007))) * 0.25;
+    col = mix(col, fb * 0.8 + vec3(0.075, 0.08, 0.085), fm);
+  }
   // vignette
   vec2 d = vUv - 0.5;
   col *= 1.0 - dot(d, d) * 1.0;
@@ -95,6 +108,16 @@ void main() {
   float snow = rand(vec2(vUv.x * uRes.x, vUv.y * uRes.y) + t);
   col = mix(col, vec3(snow * 0.9), clamp(uNoise, 0.0, 1.0));
   if (uRewind > 0.0) col += step(0.97, rand(vec2(floor(vUv.y * 60.0), floor(t * 30.0)))) * 0.5 * uRewind;
+  // faces that were never in the scene
+  if (uFace > 0.0) {
+    vec2 fuv = (vUv - 0.5) * vec2(uRes.x / uRes.y * 0.75, 1.0) * (uFaceMode > 0.5 ? 0.9 : 1.6) + 0.5 + uFaceOff;
+    float inside = step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
+    vec3 fc = pow(max(texture2D(tFace, fuv).rgb, 0.0), vec3(1.0 / 2.2)) * inside;
+    float fl = dot(fc, vec3(0.33));
+    if (uFaceMode < 0.5) col = mix(col, vec3(fl * 1.4), uFace * 0.6 * inside);
+    else col = mix(col, mix(vec3(fl), fc, 0.35) * (0.85 + 0.5 * rand(vUv * uRes + t)) * 1.1, uFace * inside);
+  }
+
 
   col = mix(col, vec3(1.0, 0.97, 0.9), uFlash);
   col *= 1.0 - uDark;
@@ -114,6 +137,7 @@ export class VHS {
       tDiffuse: { value: this.rt.texture },
       uTime: { value: 0 }, uGlitch: { value: 0 }, uNoise: { value: 0 }, uFlash: { value: 0 },
       uRewind: { value: 0 }, uDark: { value: 0 }, uRed: { value: 0 }, uIR: { value: 0 },
+      tFace: { value: null }, uFace: { value: 0 }, uFaceMode: { value: 0 }, uFaceOff: { value: new THREE.Vector2() }, uFog: { value: 0 },
       uRes: { value: new THREE.Vector2(320, 240) },
     };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms, depthTest: false, depthWrite: false });

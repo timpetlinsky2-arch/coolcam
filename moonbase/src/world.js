@@ -5,7 +5,7 @@
 // night: there is no sun and no Earth in the sky, only stars, the Milky Way,
 // the base's own floodlights and whatever you carry.
 import * as THREE from 'three';
-import { canvasTex, Batch, displace, organTube, fbm3, noise3 } from './kit.js';
+import { canvasTex, Batch, displace, organTube, fbm3, noise3, mergeGeos } from './kit.js';
 
 // ---------------------------------------------------------------- noise ----
 function hash(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -960,6 +960,185 @@ export function buildWorld(scene) {
   box(HB, 0.24, 0.06, 0.24, darkMetal, 0, CY, -1);
   W.alarmLamp = alarmLamp;
 
+
+  // ================================================== later-day additions ====
+  // ---- airlock vestibule interior, cycle monitor and the airlock camera ----
+  {
+    const skinMat = lam(0x8a8984, { map: intTex, side: THREE.BackSide });
+    const g = new THREE.CylinderGeometry(1.24, 1.24, 2.42, 20, 1, true); g.rotateZ(Math.PI / 2);
+    const skin = new THREE.Mesh(g, skinMat); skin.position.set(-8.25, 1.35, 0); hab.add(skin);
+    const cap = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.26, 24), lam(0x5a5954, { side: THREE.DoubleSide }));
+    cap.rotation.y = Math.PI / 2; cap.position.set(-9.44, 1.35, 0); hab.add(cap);
+    // the airlock's own camera, high in the corner by the inner door, looking back past you
+    const cam = new THREE.PerspectiveCamera(78, 4 / 3, 0.05, 30);
+    cam.position.set(-7.25, 2.25, -0.75); cam.lookAt(-9.3, 0.9, 0.35); cam.layers.enable(1);
+    W.airlockCam = cam;
+    const rt = new THREE.WebGLRenderTarget(192, 144);
+    W.airlockRT = rt;
+    // monitor beside the inner door: shows the camera in green infrared
+    const scrMat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: rt.texture }, uTime: { value: 0 }, uOn: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `uniform sampler2D map; uniform float uTime; uniform float uOn; varying vec2 vUv;
+        float r(vec2 c){ return fract(sin(dot(c, vec2(12.9898,78.233))) * 43758.5453); }
+        void main(){
+          vec3 c = texture2D(map, vUv).rgb; float l = pow(dot(c, vec3(.3,.59,.11)), 0.6) * 1.5;
+          l += (r(vUv * 200.0 + uTime) - 0.5) * 0.18; l *= 0.85 + 0.15 * sin(vUv.y * 300.0);
+          gl_FragColor = vec4(vec3(l * .55, l, l * .6) * uOn + vec3(0.0, 0.02, 0.0), 1.0);
+        }`,
+    });
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.64), scrMat);
+    scr.position.set(-7.03, 1.68, 0.5); scr.rotation.y = -Math.PI / 2; hab.add(scr);
+    box(HB, 0.06, 0.72, 0.94, darkMetal, -7.0, 1.68, 0.5);
+    W.airlockScreen = scrMat;
+    // pressure / mass readout beside it
+    const ro = document.createElement('canvas'); ro.width = 128; ro.height = 64;
+    const roTex = new THREE.CanvasTexture(ro);
+    const roMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.25), new THREE.MeshBasicMaterial({ map: roTex }));
+    roMesh.position.set(-7.03, 1.68, -0.62); roMesh.rotation.y = -Math.PI / 2; hab.add(roMesh);
+    box(HB, 0.06, 0.31, 0.56, darkMetal, -7.0, 1.68, -0.62);
+    W.setAirlockReadout = (lines, warn) => {
+      const c = ro.getContext('2d'); c.fillStyle = '#020a04'; c.fillRect(0, 0, 128, 64);
+      c.font = '15px VT323, monospace';
+      lines.forEach((t, i) => { c.fillStyle = warn && i === lines.length - 1 ? '#ff4030' : '#5dff8a'; c.fillText(t, 6, 18 + i * 18); });
+      roTex.needsUpdate = true;
+    };
+    W.setAirlockReadout(['AIRLOCK', 'PRESS 0.00 ATM', 'MASS  --'], false);
+  }
+
+  // ---- the door that wasn't there (day 6), in the west wall ----
+  {
+    const g = new THREE.Group(); g.position.set(-HX + T + 0.02, 1.05, 2.55); hab.add(g);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.1, 1.1), phong(0x4a4844)); g.add(d);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.3, 1.3), phong(0x2a2826)); frame.position.x = -0.03; g.add(frame);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 5, 14), metal); wheel.rotation.y = Math.PI / 2; wheel.position.x = 0.07; g.add(wheel);
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.12), new THREE.MeshBasicMaterial({ map: canvasTex(128, 32, (c) => { c.fillStyle = '#d8d4c8'; c.fillRect(0, 0, 128, 32); c.fillStyle = '#222'; c.font = 'bold 18px monospace'; c.fillText('HAB-B', 34, 23); }, null) }));
+    tag.rotation.y = Math.PI / 2; tag.position.set(0.05, 0.75, 0); g.add(tag);
+    g.visible = false;
+    W.extraDoor = g;
+  }
+
+  // ---- a hallway that is far too long. Lives well away from everything. ----
+  {
+    const CY = -80, X0 = 1000, LEN = 44, HW = 1.1, CH = 2.6;
+    const cg = new THREE.Group(); scene.add(cg);
+    const CB = new Batch();
+    const wallMat = lam(0x4a4a46, { map: intTex });
+    const fMat = phong(0x505254, { map: floorTex, shininess: 40 });
+    const cx = X0 - LEN / 2;
+    CB.add(boxUV(LEN, 0.1, HW * 2, 1.2), fMat, cx, CY, 0);
+    CB.add(boxUV(LEN, 0.1, HW * 2, 1.2), wallMat, cx, CY + CH, 0);
+    for (const s of [-1, 1]) {
+      CB.add(boxUV(LEN, CH, 0.1, 2.4), wallMat, cx, CY + CH / 2, s * (HW + 0.05));
+      collider(cx, s * (HW + 0.1), LEN, 0.2);
+    }
+    for (const x of [X0 + 0.05, X0 - LEN - 0.05]) { CB.add(boxUV(0.1, CH, HW * 2.2, 1), wallMat, x, CY + CH / 2, 0); collider(x, 0, 0.2, HW * 2.4); }
+    // ribs, dead light fixtures, pipes, a hazard stripe that never ends
+    for (let x = X0 - 1.5; x > X0 - LEN; x -= 2.6) {
+      CB.add(UBOX, darkMetal, x, CY + CH - 0.08, 0, 0, 0, 0, 0.14, 0.14, HW * 2);
+      for (const s of [-1, 1]) CB.add(UBOX, darkMetal, x, CY + CH / 2, s * (HW - 0.02), 0, 0, 0, 0.14, CH, 0.06);
+      CB.add(UBOX, lam(0x1a1a18), x + 1.3, CY + CH - 0.04, 0, 0, 0, 0, 0.9, 0.05, 0.3);
+    }
+    for (const s of [-1, 1]) CB.add(new THREE.CylinderGeometry(0.05, 0.05, LEN, 6).rotateZ(Math.PI / 2), metal, cx, CY + 2.2, s * (HW - 0.12));
+    CB.add(UBOX, hazardMat, cx, CY + 0.06, HW - 0.15, 0, 0, 0, LEN, 0.02, 0.1);
+    // a door at the far end, the same as the one you came through
+    CB.add(UBOX, phong(0x4a4844), X0 - LEN + 0.04, CY + 1.05, 0, 0, 0, 0, 0.08, 2.1, 1.1);
+    CB.add(UBOX, phong(0x4a4844), X0 - 0.04, CY + 1.05, 0, 0, 0, 0, 0.08, 2.1, 1.1);
+    CB.flush(cg, { cast: true, receive: true });
+    W.corridor = { group: cg, y: CY, x0: X0, x1: X0 - LEN, len: LEN };
+  }
+
+  // ---- frost on the window: hand prints pressed in from the outside ----
+  {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 144;
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    m.rotation.y = -Math.PI / 2; m.position.set(HX - T / 2 + 0.03, 1.7, 0); hab.add(m);
+    const hand = (ctx, x, y, s, a, drag) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(s, s);
+      ctx.beginPath(); ctx.ellipse(0, 0, 9, 11, 0, 0, 7); ctx.fill();
+      for (let f = 0; f < 4; f++) { // too-long fingers
+        ctx.beginPath(); ctx.ellipse(-7 + f * 4.6, -22 - (f === 1 || f === 2 ? 6 : 0), 1.9, 13 + (f === 1 ? 4 : 0), (f - 1.5) * 0.08, 0, 7); ctx.fill();
+      }
+      ctx.beginPath(); ctx.ellipse(11, -2, 2, 9, 0.9, 0, 7); ctx.fill();
+      if (drag) ctx.fillRect(-9, 0, 18, drag);
+      ctx.restore();
+    };
+    W.setFrost = (day) => {
+      const ctx = c.getContext('2d');
+      ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, 512, 144);
+      m.visible = day >= 3;
+      if (day < 3) return;
+      const img = ctx.createImageData(512, 144);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const x = (i / 4) % 512, y = Math.floor(i / 4 / 512);
+        const edge = Math.min(x, 511 - x, y * 3, (143 - y) * 3) / 60;
+        const a = Math.max(0, 0.55 - Math.min(1, edge) * 0.3) + Math.random() * 0.12;
+        img.data[i] = 210; img.data[i + 1] = 222; img.data[i + 2] = 232; img.data[i + 3] = a * 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = 'rgba(0,0,0,0.92)';
+      let rs = 17 + day;
+      const R = () => { rs = (rs * 16807) % 2147483647; return rs / 2147483647; };
+      const n = day === 3 ? 2 : day === 4 ? 7 : 22;
+      for (let i = 0; i < n; i++) hand(ctx, 40 + R() * 430, 60 + R() * 60, 0.9 + R() * 0.5, (R() - 0.5) * 0.6, day >= 4 && R() < 0.5 ? 20 + R() * 50 : 0);
+      if (day >= 5) { ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.9)'; ctx.font = 'bold 40px Arial'; ctx.fillText('LET US IN', 150, 120); }
+      tex.needsUpdate = true;
+    };
+    W.setFrost(0);
+  }
+
+  // ---- tracks in the regolith ----
+  {
+    const pt = canvasTex(64, 64, (ctx) => {
+      ctx.clearRect(0, 0, 64, 64);
+      ctx.fillStyle = 'rgba(8,7,6,0.75)';
+      ctx.beginPath(); ctx.ellipse(32, 40, 9, 11, 0, 0, 7); ctx.fill();
+      for (let f = 0; f < 4; f++) { ctx.beginPath(); ctx.ellipse(18 + f * 9, 16 - (f === 1 || f === 2 ? 5 : 0), 2.6, 10, (f - 1.5) * 0.15, 0, 7); ctx.fill(); }
+      ctx.fillStyle = 'rgba(200,196,186,0.25)'; ctx.beginPath(); ctx.ellipse(32, 54, 12, 3, 0, 0, 7); ctx.fill(); // kicked-up rim
+    }, null);
+    const mat = new THREE.MeshLambertMaterial({ map: pt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const quad = new THREE.PlaneGeometry(0.42, 0.42).rotateX(-Math.PI / 2);
+    const trail = (pts, seed = 1) => {
+      const curve = new THREE.CatmullRomCurve3(pts.map(([x, z]) => V(x, 0, z)));
+      const len = curve.getLength(), list = [];
+      const p = V(0, 0, 0), tg = V(0, 0, 0);
+      let k = 0;
+      for (let s = 0; s < len; s += 0.55) {
+        curve.getPointAt(s / len, p); curve.getTangentAt(s / len, tg);
+        const side = (k++ % 2 ? 1 : -1) * 0.32, a = Math.atan2(tg.x, tg.z);
+        const x = p.x + Math.cos(a) * side, z = p.z - Math.sin(a) * side;
+        const m = new THREE.Matrix4().compose(V(x, terrainHeight(x, z) + 0.03, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, a + Math.PI + (Math.sin(s * seed) * 0.2), 0)), V(1, 1, 1));
+        list.push({ geo: quad, matrix: m });
+      }
+      return list;
+    };
+    const mk = (paths) => {
+      const all = paths.flatMap((p, i) => trail(p, i + 1));
+      const mesh = new THREE.Mesh(mergeGeos(all), mat); mesh.receiveShadow = true; mesh.visible = false; scene.add(mesh); return mesh;
+    };
+    // day 2: from the east, straight to the window, then along the wall to the airlock
+    W.tracks1 = mk([[[64, 6], [40, 3], [22, 1], [10, 0.5], [8.2, -2], [6, -5.2], [-2, -5.6], [-8, -3], [-10.6, -0.6]]]);
+    // day 4+: circling the hab, again and again, and under the bunk window
+    W.tracks2 = mk([
+      [[9, 6], [0, 6.4], [-8, 5], [-12, 0], [-8, -5.4], [0, -6.2], [9, -5.6], [11, 0], [9, 5.5]],
+      [[10.5, 7.5], [-1, 7.8], [-10, 6.5], [-14, 0], [-10, -7], [1, -7.6], [11, -7], [13, 0]],
+      [[-6, -5], [-5.4, -4.6], [-4.6, -4.7], [-3.6, -5.2], [-3, -6.6], [-6, -12], [-16, -16]],
+    ]);
+  }
+
+  // ---- photos above the bunk: one real one, and room for more ----
+  {
+    W.bunkPhotos = [];
+    const spots = [[-5.4, 1.4, 0], [-6.25, 1.62, 0.12], [-5.9, 1.2, -0.08], [-4.95, 1.75, 0.06], [-4.4, 1.22, -0.1], [-6.4, 1.15, 0.05], [-5.05, 1.12, 0.1]];
+    spots.forEach(([x, y, r], i) => {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.22), lam(0xffffff));
+      p.position.set(x, y, -HZ + T + 0.013 + i * 0.001); p.rotation.z = r; p.visible = i === 0; hab.add(p);
+      W.bunkPhotos.push(p);
+    });
+  }
+
   HB.flush(hab);
 
   // ---------------------------------------------------- floodlights ----
@@ -1286,6 +1465,17 @@ export function buildWorld(scene) {
   mkCam('CAM 02 — HAB EAST', 14, 3.2, 9, V(2, 1, -1));
   mkCam('CAM 03 — HAB INTERIOR', -6.4, 2.75, -3.4, V(4, 0.9, 2.6), false, 48);
   mkCam('CAM 04 — PAD ROAD', -10, 3.2, -6, V(-50, 0.5, 3));
+  // ---- CAM 05: watches the outer hatch from the yard ----
+  {
+    const x = -14.2, z = 3.4, y = 2.7, look = V(-9.6, 1.1, 0);
+    cyl(SB, 0.07, y, metal, x, y / 2, z, 0, 0, 0, 6);
+    cyl(SB, 0.25, 0.1, darkMetal, x, 0.05, z, 0, 0, 0, 6);
+    W.circles.push({ x, z, r: 0.3 });
+    const cam = new THREE.PerspectiveCamera(58, 4 / 3, 0.1, 9000);
+    cam.position.set(x, y + 0.1, z); cam.lookAt(look); cam.layers.enable(1);
+    W.secCams.push({ name: 'CAM 05 — AIRLOCK', cam });
+  }
+
 
   // survey points: tripod + camera body + lens
   W.survey = {};

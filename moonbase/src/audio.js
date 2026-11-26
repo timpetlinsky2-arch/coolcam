@@ -671,6 +671,46 @@ export class AudioEngine {
     setTimeout(() => this.whisper(), 900);
   }
 
+  // a voice through a cheap radio: syllables shaped by formants, band-limited and crushed
+  radioVoice(dur = 3, vol = 0.12, pitch = 110) {
+    if (!this.ready) return;
+    let t = this.now;
+    const end = t + dur, vk = Object.keys(VOWELS);
+    const bus = this._g(vol);
+    const hp = this._f('highpass', 380, 0.7), lp = this._f('lowpass', 2900, 0.9);
+    const sh = this.ctx.createWaveShaper(); sh.curve = this._curve(4);
+    bus.connect(hp).connect(lp).connect(sh);
+    this._out(sh, { room: 0.1 });
+    while (t < end) {
+      const d = 0.09 + Math.random() * 0.22;
+      const v = vk[Math.floor(Math.random() * vk.length)];
+      const e = this._voice(t, d, { f0: [[0, pitch * (0.9 + Math.random() * 0.25)], [1, pitch * (0.8 + Math.random() * 0.2)]], vowels: [v], vol: 1, rasp: 0.25, jitter: 0.03, vib: [5, 0.01], drive: 1.5, att: 0.02, rel: 0.06, room: 0 });
+      e.disconnect(); e.connect(bus);
+      t += d + (Math.random() < 0.25 ? 0.18 : 0.02);
+    }
+    const c = this._shot(this.crackle, this.now, dur); const cg = this._g(0); this._env(cg, this.now, 0.05, 2, dur);
+    c.connect(cg).connect(bus);
+  }
+  // a sharp, involuntary breath in
+  gasp(vol = 0.3) {
+    if (!this.ready) return;
+    const t = this.now, s = this._shot(this.pink, t, 0.5);
+    const f = this._f('bandpass', 1400, 1.4); f.frequency.linearRampToValueAtTime(2300, t + 0.35);
+    const g = this._g(0); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    s.connect(f).connect(g); g.connect(this.selfBus);
+  }
+  // claws clicking across the steel deck
+  clawStep(vol = 0.2, pan = 0) {
+    if (!this.ready) return;
+    const t = this.now;
+    for (let i = 0; i < 3; i++) this._modal(t + i * (0.03 + Math.random() * 0.03), [[2900 + Math.random() * 800, 30, 1, 0.05], [1450, 25, 0.5, 0.06], [420, 18, 0.4, 0.08]], { vol: vol * (0.6 + Math.random() * 0.5), exc: 0.002, excFreq: 8000, pan, room: 0.4 });
+  }
+  // something tasting the air, very close
+  sniff(vol = 0.2, pan = 0) {
+    if (!this.ready) return;
+    for (let i = 0; i < 3; i++) setTimeout(() => this.noiseBurst({ freq: 1800 + Math.random() * 600, q: 2.5, dur: 0.12, vol, attack: 0.03, color: 'pink', pan, room: 0.2 }), i * 170);
+  }
+
   // everything at once, as loud as it gets
   jumpscare(vol = 1, pan = 0) {
     if (!this.ready) return;

@@ -26,6 +26,7 @@ export const TASK_LABELS = {
   inspect_container: 'Check sample container',
   repair_gen: 'Restore power — generator',
   beacon: 'Light landing beacon — Pad 1',
+  door: 'Check the door that wasn\'t there',
   sleep: 'Sleep (bunk)',
 };
 
@@ -117,7 +118,7 @@ Artemis Relief is burning extra fuel to get to you sooner. Hold on. Please hold 
   },
   6: {
     sub: 'RELIEF ARRIVES IN 2 DAYS',
-    tasks: ['comms', 'inspect_container', 'repair_gen', 'cams'],
+    tasks: ['comms', 'door', 'inspect_container', 'repair_gen', 'cams'],
     comms: { from: 'HOUSTON — MISSION CONTROL', garble: 0.32, text:
 `...lene-1... ...ouston... ...bouncing this off Artemis Relief...
 ...the relay satellite is gone. It went dark over your position...
@@ -168,3 +169,30 @@ export function garble(text, amount) {
   const chars = '#%@&*░▒▓/\\|<>?';
   return text.split('').map(c => (c !== '\n' && c !== ' ' && Math.random() < amount) ? chars[Math.floor(Math.random() * chars.length)] : c).join('');
 }
+
+// ---- night 4: something on the radio using the relief crew's callsign ----
+export const MIMIC_FIRST = {
+  from: 'ARTEMIS RELIEF — CDR. OKAFOR',
+  text: `Selene-1, Selene-1, this is Artemis Relief.
+We came down early. We had to. We're outside your airlock right now.
+
+Cycle the outer door and let us in. It's so cold out here.
+
+Please hurry.`,
+};
+export const MIMIC_LINES = [
+  'Selene-1, we are at your outer hatch. Cycle the airlock.',
+  'It is cold. It is so cold out here. Please.',
+  'We can see your light through the window.',
+  'Why won\'t you open the door?',
+  'Open the door.',
+  'Open the door.',
+  'OPEN THE DOOR.',
+];
+export const MIMIC_SEEN = 'You saw me.';
+export const MIMIC_THANKS = 'Thank you.';
+
+export const NIGHT_OBJ = {
+  4: { call: 'Answer the radio (console)', after: ['Check the airlock camera (CAM 05)', 'Open the outer door? (airlock panel)'], sleep: 'Go back to bed' },
+  5: { hide: 'HIDE — bunk or locker', wait: 'Stay hidden. Hold your breath when it is close.' },
+};

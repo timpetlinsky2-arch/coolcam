@@ -49,6 +49,15 @@ synthesized live with Web Audio.
 | 6 | Check the sample container, restore power at the generator | Creatures hunt you outside. They only move when you aren't looking at them. |
 | 7 | Light the landing beacon at Pad 1 | Relief arrives. |
 
+## What builds the dread
+
+- **Escalating evidence:** tracks in the regolith (day 2), hand prints in the window frost (day 3), claw-gouged camera lenses (day 4), photos of you asleep pinned above your bunk (day 5), a door that wasn't there (day 6), and a sample jar opened from the inside.
+- **Escalating sightings:** a photo, a camera feed, the horizon, standing under a floodlight, then inside the hab.
+- **It learns your habits:** whatever you do first each morning (cameras, crops, or going outside) becomes the trap on day 5.
+- **The colossus:** a smudge on the horizon on day 3, visibly closer every day, and the ground shakes harder.
+- **Set pieces:** the airlock that weighs two occupants (day 3); a radio mimic using the relief crew's callsign, spoken with text-to-speech (night 4, and opening the door has consequences); hiding in a locker or the bunk and holding your breath (night 5); a night-vision-only corridor (day 6); repairs that reset if you let go or look away (day 6 generator, day 7 beacon, long-exposure photos).
+- **Systems:** death rewinds to that morning; the flashlight battery drains faster near them; visor fog and cracks; sound sometimes comes from the wrong side; faces cut into the static; on day 7 the tape counter runs out and the recording jumps.
+
 ## Structure
 
 - `index.html`: HUD/OSD overlay, touch controls, screens, styles

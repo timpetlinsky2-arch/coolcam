@@ -102,6 +102,7 @@
   #screen .menu { display: flex; flex-direction: column; gap: 12px; margin-top: 26px; align-items: center; }
   #screen .tap { margin-top: 26px; font-size: clamp(20px, 3.6vmin, 30px); animation: blink 1.2s steps(2) infinite; }
   #screen .warn { color: var(--warn); }
+  #osd-tl.warn { color: var(--warn); }
   @keyframes blink { 50% { opacity: 0; } }
   #title-wrap .t1 { font-size: clamp(56px, 15vmin, 150px); letter-spacing: .08em; line-height: .9; }
   #title-wrap .t2 { font-size: clamp(20px, 4vmin, 34px); opacity: .85; margin-top: 4px; }
@@ -126,6 +127,25 @@
   }
   #rotate { position: fixed; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 18px; opacity: .6; z-index: 21; pointer-events: none; }
   @media (orientation: landscape) { #rotate { display: none; } }
+  /* visor cracks: drawn on a canvas over the picture, under the HUD */
+  #visor { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .4s; }
+  #visor.on { opacity: 1; }
+  /* hiding: you see the room through a vent or a gap in the curtain */
+  #hidemask { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+  #hidemask .win { position: absolute; box-shadow: 0 0 0 200vmax rgba(0,0,0,.97); }
+  #hidemask.locker .win { left: 22%; right: 22%; top: 30%; height: 36%;
+    background: repeating-linear-gradient(to bottom, rgba(0,0,0,.95) 0 6%, rgba(0,0,0,.04) 6% 20%); }
+  #hidemask.bunk .win { left: 43%; width: 13%; top: -5%; bottom: -5%;
+    background: linear-gradient(90deg, rgba(0,0,0,.9), rgba(0,0,0,.1) 35%, rgba(0,0,0,.1) 65%, rgba(0,0,0,.9)); }
+  #breath { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); z-index: 7; pointer-events: none; text-align: center; font-size: clamp(18px, 3vmin, 24px); }
+  #breath .bar { width: min(40vw, 260px); height: 10px; border: 2px solid var(--osd); margin-top: 4px; }
+  #breath .bar i { display: block; height: 100%; width: 100%; background: var(--osd); }
+  #breath.warn { color: var(--warn); } #breath.warn .bar { border-color: var(--warn); } #breath.warn .bar i { background: var(--warn); }
+  #cam-scratch { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #osd-batt.low { color: var(--warn); }
+  #btn-light .batt { position: absolute; left: 10px; right: 10px; bottom: 9px; height: 4px; background: rgba(255,255,255,.2); }
+  #btn-light .batt i { display: block; height: 100%; background: var(--osd); }
+  #btn-light .batt.low i { background: var(--warn); }
   #flash { position: fixed; inset: 0; z-index: 9; pointer-events: none; background: #000; opacity: 0; transition: opacity .25s; }
 </style>
 </head>
@@ -137,7 +157,7 @@
       <div id="tasks-list"></div>
       <div id="suit" class="hidden"></div>
     </div>
-    <div id="osd-tr" class="osd"><span id="osd-loc">HAB</span><br><span id="osd-relief" style="opacity:.75"></span></div>
+    <div id="osd-tr" class="osd"><span id="osd-loc">HAB</span><br><span id="osd-relief" style="opacity:.75"></span><br><span id="osd-batt"></span></div>
     <div id="osd-bl" class="osd"><div id="osd-date"></div><div id="osd-time"></div></div>
     <div id="crosshair"></div>
     <div id="prompt" class="osd hidden"><span id="prompt-text"></span><div id="holdbar" class="hidden"><i></i></div></div>
@@ -145,6 +165,7 @@
     <div id="camhud" class="hidden">
       <div class="frame"></div>
       <div class="lbl osd"><span class="rec">●</span> <span id="cam-name">CAM 01</span></div>
+      <canvas id="cam-scratch" class="hidden"></canvas>
       <div class="nosig osd hidden" id="cam-nosig">NO SIGNAL</div>
       <div class="ctrls">
         <button class="btn" id="cam-prev">◀ PREV</button>
@@ -158,7 +179,7 @@
     <div id="joyhint"></div>
     <div id="joy"><i></i></div>
     <button class="btn off" id="btn-use">USE</button>
-    <button class="btn" id="btn-light">LIGHT</button>
+    <button class="btn" id="btn-light">LIGHT<span class="batt"><i></i></span></button>
   </div>
 
   <div id="overlay" class="hidden">
@@ -170,6 +191,9 @@
     </div>
   </div>
 
+  <canvas id="visor"></canvas>
+  <div id="hidemask" class="hidden"><div class="win"></div></div>
+  <div id="breath" class="osd hidden">HOLD BREATH<div class="bar"><i></i></div></div>
   <div id="flash"></div>
   <div id="screen" class="black"></div>
   <div id="rotate" class="osd">↻ rotate to landscape for the best experience</div>
