@@ -155,6 +155,60 @@
   #btn-light .batt { position: absolute; left: 10px; right: 10px; bottom: 9px; height: 4px; background: rgba(255,255,255,.2); }
   #btn-light .batt i { display: block; height: 100%; background: var(--osd); }
   #btn-light .batt.low i { background: var(--warn); }
+
+  /* ---------- survey camera: viewfinder ---------- */
+  .dev { position: fixed; inset: 0; z-index: 8; font-family: var(--font); color: var(--osd); user-select: none; -webkit-user-select: none; touch-action: none; }
+  #vf { pointer-events: auto; }
+  #vf .fr { position: absolute; inset: 7% 9%; border: 1px solid rgba(255,255,255,.28); pointer-events: none; }
+  #vf .fr i { position: absolute; width: 26px; height: 26px; border: 2px solid rgba(255,255,255,.8); }
+  #vf .fr i:nth-child(1) { left: -2px; top: -2px; border-right: 0; border-bottom: 0; } #vf .fr i:nth-child(2) { right: -2px; top: -2px; border-left: 0; border-bottom: 0; }
+  #vf .fr i:nth-child(3) { left: -2px; bottom: -2px; border-right: 0; border-top: 0; } #vf .fr i:nth-child(4) { right: -2px; bottom: -2px; border-left: 0; border-top: 0; }
+  #vf .grid { position: absolute; inset: 7% 9%; pointer-events: none; background:
+    linear-gradient(90deg, transparent calc(33.3% - .5px), rgba(255,255,255,.12) calc(33.3% - .5px) calc(33.3% + .5px), transparent calc(33.3% + .5px) calc(66.6% - .5px), rgba(255,255,255,.12) calc(66.6% - .5px) calc(66.6% + .5px), transparent calc(66.6% + .5px)),
+    linear-gradient(0deg, transparent calc(33.3% - .5px), rgba(255,255,255,.12) calc(33.3% - .5px) calc(33.3% + .5px), transparent calc(33.3% + .5px) calc(66.6% - .5px), rgba(255,255,255,.12) calc(66.6% - .5px) calc(66.6% + .5px), transparent calc(66.6% + .5px)); }
+  #vf-af { position: absolute; left: 50%; top: 50%; width: 9vmin; height: 7vmin; transform: translate(-50%,-50%); border: 2px solid rgba(255,255,255,.7); pointer-events: none; }
+  #vf-af.hunt { animation: blink .25s steps(2) infinite; } #vf-af.ok { border-color: #6dff8a; box-shadow: 0 0 8px rgba(109,255,138,.6); }
+  #vf-subj { position: absolute; width: 12vmin; height: 12vmin; transform: translate(-50%,-50%); border: 1px dashed rgba(255,214,120,.85); pointer-events: none; }
+  #vf-subj span { position: absolute; top: -1.4em; left: 0; font-size: clamp(12px, 2vmin, 16px); color: rgba(255,214,120,.95); white-space: nowrap; }
+  #vf-arrow { position: absolute; font-size: 28px; color: rgba(255,214,120,.95); pointer-events: none; transform: translate(-50%,-50%); }
+  #vf-top, #vf-bot { position: absolute; left: 9%; right: 9%; display: flex; justify-content: space-between; font-size: clamp(16px, 3vmin, 26px); pointer-events: none; text-shadow: 0 0 4px #000; }
+  #vf-top { top: calc(7% - 1.6em); } #vf-bot { bottom: calc(7% - 1.6em); }
+  #vf-meter { letter-spacing: .1em; } #vf-meter b { color: #ffd678; }
+  #vf-level { position: absolute; left: 50%; top: 50%; width: 30vmin; height: 0; border-top: 1px solid rgba(255,255,255,.35); transform: translate(-50%, -50%); pointer-events: none; }
+  #vf-black { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: clamp(22px, 4.6vmin, 40px); pointer-events: none; }
+  #vf-black .rec { color: var(--warn); animation: blink 1s steps(2) infinite; }
+  #vf-black .small { font-size: .6em; opacity: .7; margin-top: 8px; }
+  #vf-hint, #mc-hint { position: absolute; left: 50%; bottom: 1.5%; transform: translateX(-50%); font-size: clamp(12px, 2vmin, 16px); opacity: .6; white-space: nowrap; pointer-events: none; }
+  .dev-btns { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: flex-end; }
+  .dev-btns .btn { font-size: clamp(18px, 3.4vmin, 26px); padding: 6px 12px; }
+  #vf-shutter { width: 84px; height: 84px; border-radius: 50%; font-size: 18px !important; padding: 0 !important; }
+  .dev-left { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; gap: 10px; }
+  /* ---------- survey camera: review screen ---------- */
+  #review { background: #101113; display: flex; align-items: center; justify-content: center; }
+  #rv-lcd { position: relative; width: min(94vw, calc(78vh * 4 / 3)); aspect-ratio: 4 / 3; overflow: hidden; border: 10px solid #1d1f22; border-radius: 6px; box-shadow: 0 0 0 2px #2a2d31, 0 10px 40px #000; background: #000; touch-action: none; }
+  #rv-lcd canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; image-rendering: auto; }
+  #rv-lcd:after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); }
+  #rv-lcd.tear canvas { animation: tear .45s steps(6) 1; }
+  @keyframes tear { 0% { filter: invert(1) contrast(2); } 20% { transform-origin: 0 0; filter: none; margin-left: 12px; } 40% { margin-left: -18px; filter: contrast(3) brightness(1.6); } 60% { margin-left: 6px; } 100% { margin-left: 0; filter: none; } }
+  #rv-info { position: absolute; left: 10px; top: 8px; right: 10px; display: flex; justify-content: space-between; font-size: clamp(13px, 2.2vmin, 18px); text-shadow: 0 0 3px #000; pointer-events: none; z-index: 2; }
+  #rv-zoom { position: absolute; right: 10px; bottom: 8px; font-size: clamp(13px, 2.2vmin, 18px); text-shadow: 0 0 3px #000; z-index: 2; pointer-events: none; }
+  #rv-cap { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px); transform: translateX(-50%); width: min(90vw, 760px); text-align: center; font-size: clamp(17px, 3.2vmin, 26px); text-shadow: 0 0 6px #000; pointer-events: none; }
+  #rv-cap.warn { color: var(--warn); }
+  /* ---------- microscope ---------- */
+  #micro { background: #000; }
+  #mc-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); border-radius: 50%; }
+  #mc-eye { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, transparent calc(var(--r) - 6px), rgba(40,10,60,.55) calc(var(--r) - 2px), #000 calc(var(--r) + 3px)); }
+  #mc-dust { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); pointer-events: none; opacity: .55; filter: blur(1.2px); }
+  #mc-info { position: absolute; left: max(18px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); font-size: clamp(16px, 3vmin, 26px); line-height: 1.2; text-shadow: 0 0 4px #000; pointer-events: none; }
+  #mc-info .hot { color: var(--warn); }
+  #mc-focus { position: absolute; right: max(26px, env(safe-area-inset-right)); top: 16%; height: 52%; width: 46px; border: 2px solid rgba(244,244,238,.6); border-radius: 23px; touch-action: none; cursor: ns-resize;
+    background: repeating-linear-gradient(0deg, rgba(255,255,255,.12) 0 2px, transparent 2px 9px); }
+  #mc-focus i { position: absolute; left: 3px; right: 3px; height: 22px; border-radius: 11px; background: rgba(244,244,238,.85); transform: translateY(-50%); }
+  #mc-focus:before { content: 'FOCUS'; position: absolute; top: -1.5em; left: 50%; transform: translateX(-50%); font-size: 15px; opacity: .7; }
+  #mc-mags .btn.on { background: rgba(244,244,238,.3); }
+  #mc-cap { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px); transform: translateX(-50%); width: min(80vw, 700px); text-align: center; font-size: clamp(17px, 3.2vmin, 26px); text-shadow: 0 0 6px #000; color: #d8ffd8; white-space: pre-wrap; pointer-events: none; }
+  @media (max-height: 520px) { #mc-goal { right: auto !important; left: max(18px, env(safe-area-inset-left)); top: auto !important; bottom: 64px; text-align: left !important; } #mc-focus { top: 20%; height: 50%; } }
+  #mc-goal { position: absolute; right: max(18px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); font-size: clamp(14px, 2.4vmin, 20px); text-align: right; opacity: .8; pointer-events: none; text-shadow: 0 0 4px #000; }
   #flash { position: fixed; inset: 0; z-index: 9; pointer-events: none; background: #000; opacity: 0; transition: opacity .25s; }
 </style>
 </head>
@@ -203,6 +257,33 @@
   <canvas id="visor"></canvas>
   <div id="hidemask" class="hidden"><div class="win"></div></div>
   <div id="breath" class="osd hidden"><div id="breath-cue">STAY STILL</div><div class="lbl">AIR</div><div class="bar"><i></i></div><div class="lbl">IT HEARS YOU</div><div class="sus"><i></i></div><div id="breath-hint">HOLD E / HOLD BREATH button while it listens</div></div>
+
+  <div id="vf" class="dev hidden">
+    <div class="grid"></div><div class="fr"><i></i><i></i><i></i><i></i></div>
+    <div id="vf-level"></div><div id="vf-af"></div>
+    <div id="vf-subj" class="hidden"><span>SURVEY PT</span></div><div id="vf-arrow" class="hidden">➤</div>
+    <div id="vf-top" class="osd"><span id="vf-mode">M</span><span id="vf-exp">30"  f/2.8  ISO 3200</span><span id="vf-focal">35mm</span></div>
+    <div id="vf-bot" class="osd"><span id="vf-meter"></span><span id="vf-shots">[ 24 ]</span></div>
+    <div id="vf-black" class="hidden"><div><span class="rec">●</span> <span id="vf-count">EXPOSING</span></div><div class="small">HOLD STILL</div></div>
+    <div id="vf-hint" class="osd">mouse: aim · wheel or Z/X: zoom · E / click: shutter · Q / Esc: lower camera</div>
+    <div class="dev-left"><button class="btn" id="vf-exit">◀ EXIT</button></div>
+    <div class="dev-btns"><button class="btn" id="vf-zout">−</button><button class="btn" id="vf-zin">+</button><button class="btn" id="vf-shutter">SHUTTER</button></div>
+  </div>
+  <div id="review" class="dev hidden">
+    <div id="rv-lcd"><canvas id="rv-canvas"></canvas><div id="rv-info" class="osd"><span id="rv-title">▶ 1/1</span><span id="rv-meta"></span></div><div id="rv-zoom" class="osd">1.0×</div></div>
+    <div id="rv-cap" class="osd"></div>
+    <div id="rv-hint" class="osd" style="position:absolute;left:50%;top:max(8px,env(safe-area-inset-top));transform:translateX(-50%);font-size:clamp(12px,2vmin,16px);opacity:.6;white-space:nowrap">drag to pan · wheel / pinch / + − to zoom in on the frame</div>
+    <div class="dev-btns"><button class="btn" id="rv-zout">−</button><button class="btn" id="rv-zin">+</button><button class="btn" id="rv-done">DONE</button></div>
+  </div>
+  <div id="micro" class="dev hidden">
+    <canvas id="mc-canvas"></canvas><canvas id="mc-dust"></canvas><div id="mc-eye"></div>
+    <div id="mc-info" class="osd"></div><div id="mc-goal" class="osd"></div>
+    <div id="mc-focus"><i></i></div>
+    <div id="mc-cap" class="osd"></div>
+    <div id="mc-hint" class="osd">drag: move the slide · wheel or W/S: focus · 1 2 3: objective · E: done</div>
+    <div class="dev-left" id="mc-mags"><button class="btn" data-m="0">40×</button><button class="btn" data-m="1">100×</button><button class="btn" data-m="2">400×</button></div>
+    <div class="dev-btns"><button class="btn" id="mc-done">DONE</button></div>
+  </div>
   <div id="flash"></div>
   <div id="screen" class="black"></div>
   <div id="rotate" class="osd">↻ rotate to landscape for the best experience</div>

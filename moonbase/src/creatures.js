@@ -350,8 +350,11 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
   const U = c.userData;
   const { tall, body, headPivot, jaw, limbs } = U;
   const dt = U.lastT === undefined ? 0 : Math.min(0.1, Math.max(0, t - U.lastT));
-  U.lastT = t;
+  U.lastT = t; U.lastDt = dt;
   const rage = opt.rage || 0, rear = opt.rear || 0;
+  // crawlers can stand: up on the hind legs, arms hanging to the ground, staring
+  U.stand = (U.stand || 0) + ((tall ? 0 : opt.stand || 0) - (U.stand || 0)) * Math.min(1, (U.lastDt || 0.016) * 2.2);
+  const stand = U.stand > 0.01 && !rage && !rear ? U.stand : 0;
   if (!U.init) {
     U.init = true; headPivot.rotation.order = 'YXZ';
     U.hy = 0; U.hx = 0; U.hz = 0; U.ty = 0; U.tx = 0; U.tz = 0.9; U.nextSnap = 0; U.stare = 0; U.gallop = 0;
@@ -367,21 +370,33 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
   let lift = 0, rollL = 0;
   if (!tall) U.feet.forEach((F, i) => { if (F.k < 1) { const s = Math.sin(F.k * Math.PI); lift += s; rollL += s * limbs[i].side; } });
   if (tall) {
-    body.position.y = Math.sin(t * 0.9) * 0.015;
-    body.rotation.x = 0.06 + Math.sin(t * 0.4) * 0.02 - rage * 0.12;
-    body.rotation.z = Math.sin(t * 0.3) * 0.03;
+    // a slow, deliberate, too-long stride; it stops dead mid-step when watched
+    const walk = moving ? (opt.walk ?? 1.2) : 0;
+    U.wk = (U.wk || 0) + (walk > 0 ? 1 : -1) * dt * 3; U.wk = Math.min(1, Math.max(0, U.wk));
+    U.wph = (U.wph || 0) + dt * Math.PI * walk / (2 * 0.6);
+    const ph = U.wph, k = U.wk;
+    body.position.set(0, Math.sin(t * 0.9) * 0.015 + Math.abs(Math.cos(ph)) * 0.06 * k - 0.05 * k, 0);
+    body.rotation.x = 0.06 + Math.sin(t * 0.4) * 0.02 - rage * 0.12 + 0.12 * k;
+    body.rotation.z = Math.sin(t * 0.3) * 0.03 + Math.sin(ph) * 0.05 * k;
+    body.rotation.y = Math.sin(ph) * 0.08 * k;
+  } else if (stand) {
+    // the torso swings up past vertical; the head ends up well above yours
+    body.position.set(0, 0.88 * stand + br * 0.01, 0.78 * stand);
+    body.rotation.x = -1.12 * stand + Math.sin(t * 0.5) * 0.02;
+    body.rotation.z = Math.sin(t * 0.37) * 0.04 * stand;
   } else if (rage) {
     // rear up onto the hind legs, chest thrust forward
-    body.position.y = 0.18 * rage + Math.sin(t * 30) * 0.01;
+    body.position.set(0, 0.18 * rage + Math.sin(t * 30) * 0.01, 0);
     body.rotation.x = -0.45 * rage;
     body.rotation.z = Math.sin(t * 23) * 0.04;
   } else if (rear) {
     // slow and deliberate: up on its hind legs, hands flat against whatever is in front of it
     U.rear = (U.rear || 0) + (rear - (U.rear || 0)) * Math.min(1, dt * 1.5);
-    body.position.y = 0.2 * U.rear + br * 0.01;
+    body.position.set(0, 0.2 * U.rear + br * 0.01, 0);
     body.rotation.x = -0.55 * U.rear;
     body.rotation.z = 0;
   } else {
+    body.position.z = 0; body.position.x = 0;
     const crouch = moving ? -0.13 - U.gallop * 0.06 : -0.02;
     body.position.y = crouch + lift * (0.05 + U.gallop * 0.05) + (moving ? 0 : br * 0.012);
     body.rotation.x = moving ? 0.14 + U.gallop * Math.sin(t * 9 * speed) * 0.09 : 0.02 + br * 0.02;
@@ -440,7 +455,7 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
       if (F.k < 1) busy = pattern[i];
       else err[pattern[i]] = Math.max(err[pattern[i]], F.p.distanceTo(TG[i]));
     });
-    if (busy === -1 && !rage && !rear) {
+    if (busy === -1 && !rage && !rear && !stand) {
       const g = err[0] >= err[1] ? 0 : 1;
       if (err[g] > thresh) limbs.forEach((L, i) => {
         const F = U.feet[i];
@@ -452,12 +467,21 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
     _S.copy(L.shoulder).applyMatrix4(body.matrix);
     const f = L.foot.copy(L.rest);
     if (tall) {
+      const k = U.wk || 0, ph = (U.wph || 0) + (L.side > 0 ? Math.PI : 0);
       if (L.kind === 'hand') {
         f.x += Math.sin(t * 0.5 + L.side) * 0.05;
-        f.z += Math.sin(t * 0.33 + L.side * 2) * 0.08 + rage * 0.9;
+        f.z += Math.sin(t * 0.33 + L.side * 2) * 0.08 + rage * 0.9 - Math.sin(ph) * 0.35 * k; // arms swing, loose
         f.y += Math.sin(t * 0.7 + L.side) * 0.03 + rage * 1.6;
         if (Math.sin(t * 7.3 + L.side * 4) > 0.97) f.y += 0.06; // fingers spasm
+      } else if (k > 0) {
+        f.z += Math.sin(ph) * 0.6 * k;
+        f.y += Math.max(0, Math.cos(ph)) * 0.32 * k;
       }
+    } else if (stand && i < 2) {
+      // arms hanging all the way to the ground, fingers twitching
+      const F = U.feet[i];
+      _w.set(L.rest.x * 0.45, 0.12 + Math.sin(t * 0.8 + i * 2) * 0.03 + (Math.sin(t * 6.1 + i * 3) > 0.96 ? 0.05 : 0), 0.95);
+      f.copy(F.p); c.worldToLocal(f); f.lerp(_w, stand);
     } else if (rear && i < 2) {
       // palms pressed to the door, fingers curling as it listens
       const k = U.rear || 0;
@@ -481,6 +505,7 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
       } else {
         f.copy(F.p); c.worldToLocal(f);
         if (!moving) f.y += Math.max(0, Math.sin(t * 2.3 + L.phase * 3) - 0.9) * 0.6; // fingers drum
+        if (stand && i >= 2) f.lerp(_w.set(L.rest.x * 0.32, 0.05, 0.55), stand); // feet drawn in under the hips
       }
     }
     solveIK(_S, f, L.L1, L.L2, L.pole, _E);
@@ -493,7 +518,7 @@ export function animateCrawler(c, t, moving, speed = 1, opt = {}) {
     L.spur.position.copy(_E); L.spur.quaternion.setFromUnitVectors(_Y, _h.normalize());
     L.hand.position.copy(f);
     if (L.kind === 'hand') L.hand.rotation.set(0.15 - rage * 1.2, L.side * 0.4, 0);
-    else L.hand.rotation.set((rage || rear) && i < 2 ? -1.35 : 0, Math.atan2(L.rest.x * 0.5, L.rest.z > 0 ? 1 : -1), 0);
+    else L.hand.rotation.set((rage || rear) && i < 2 ? -1.35 : stand && i < 2 ? 1.2 * stand : 0, Math.atan2(L.rest.x * 0.5, L.rest.z > 0 ? 1 : -1), 0);
   });
   if (!tall) U.planted = true;
 }
@@ -548,296 +573,10 @@ export function makeAstronaut() {
   return g;
 }
 
-// ----------------------------------------------------------- colossus ----
-// Over a kilometre tall. A hanging, ribbed mass on stilt legs, a broken halo
-// above it, a drooping head crowded with eyes, and dozens of tendrils.
-export function makeColossus() {
-  const root = new THREE.Group();
-  const bodyTex = canvasTex(512, 256, (ctx, w, h) => {
-    const img = ctx.createImageData(w, h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const r = 1 - Math.abs(fbm(x * 0.02, y * 0.03, 5)) * 2.2; // ridged folds
-      const n = 70 + r * 50 + fbm(x * 0.1, y * 0.1, 3) * 25;
-      const i = (y * w + x) * 4;
-      img.data[i] = n * 1.02; img.data[i + 1] = n * 0.98; img.data[i + 2] = n * 0.93; img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  }, 3);
-  const veinTex = canvasTex(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
-    const vein = (x, y, a, len, wd) => {
-      ctx.lineWidth = wd; ctx.beginPath(); ctx.moveTo(x, y);
-      for (let i = 0; i < len; i++) {
-        a += (Math.random() - 0.5) * 0.6; x += Math.cos(a) * 4; y += Math.sin(a) * 4; ctx.lineTo(x, y);
-        if (wd > 0.8 && Math.random() < 0.05) { ctx.stroke(); vein(x, y, a + (Math.random() - 0.5) * 2.4, len * 0.5, wd * 0.6); ctx.beginPath(); ctx.moveTo(x, y); }
-      }
-      ctx.stroke();
-    };
-    for (let k = 0; k < 26; k++) { ctx.strokeStyle = `rgba(${150 + Math.random() * 60},${200 + Math.random() * 55},255,${0.4 + Math.random() * 0.5})`; vein(Math.random() * w, Math.random() * h, Math.random() * 6.28, 40 + Math.random() * 60, 1 + Math.random() * 2.5); }
-  }, 3);
-  const mat = addRim(new THREE.MeshLambertMaterial({ color: 0x3e3a36, map: bodyTex, fog: false, emissive: 0xffffff, emissiveMap: veinTex, emissiveIntensity: 0.25 }), 0x7a8aa8, 0.3, 3.0);
-  const matDark = addRim(new THREE.MeshLambertMaterial({ color: 0x23201e, map: bodyTex, fog: false }), 0x5a6a88, 0.28, 3.0);
-  const bone = addRim(new THREE.MeshLambertMaterial({ color: 0x6a6458, fog: false, emissive: 0x0a0907 }), 0x9aa6c0, 0.35, 2.5);
-  const BODY_Y = 760;
-  const body = new THREE.Group(); body.position.y = BODY_Y; root.add(body);
+// the colossus lives in its own module
+export { makeColossus } from './colossus.js';
 
-  // no great central mass: a hunched, starved giant. A pelvis the legs hang
-  // from, a long spine arching up into a hollow ribcage you can see the stars
-  // through, a drooping neck that lowers the head almost to the ground, and
-  // two arms that hang to its knees.
-  const B = new Batch();
-  const spinePts = [V3(130, -70, 0), V3(70, 90, 0), V3(-20, 240, 0), V3(-150, 320, 0), V3(-290, 270, 0), V3(-400, 110, 0), V3(-450, -120, 0), V3(-455, -240, 0)];
-  const spine = new THREE.CatmullRomCurve3(spinePts);
-  const spineR = (u) => (u < 0.5 ? 62 - u * 40 : 42 - (u - 0.5) * 30) * (1 + Math.sin(u * 90) * 0.06);
-  B.add(organTube(spine, spineR, { radial: 12, segs: 70, noise: 0.12, freq: 5 }), mat);
-  // pelvis: a cradle of bone the stilts hang from
-  B.add(displace(new THREE.IcosahedronGeometry(1, 3), 0.22, 2.2, 3.3), matDark, 110, -60, 0, 0, 0, 0.3, 150, 80, 150);
-  for (const sz of [-1, 1]) B.add(displace(new THREE.IcosahedronGeometry(1, 2), 0.2, 2.5, sz * 2), bone, 120, -10, sz * 95, 0, 0, sz * 0.4, 110, 40, 70);
-  const c = V3(0, 0, 0), tan = V3(0, 0, 0), up = V3(0, 0, 0), side = V3(0, 0, 0);
-  const frame = (u) => { spine.getPointAt(u, c); spine.getTangentAt(u, tan); up.set(0, 1, 0).addScaledVector(tan, -tan.y).normalize(); side.crossVectors(tan, up).normalize(); };
-  // vertebrae and short dorsal spines along the top of the back and neck
-  for (let i = 0; i < 34; i++) {
-    const u = 0.02 + i / 34 * 0.86; frame(u);
-    const r = spineR(u);
-    const top = c.clone().addScaledVector(up, r * 0.9);
-    B.add(displace(new THREE.IcosahedronGeometry(1, 1), 0.2, 3, i), bone, top.x, top.y, top.z, 0, 0, 0, r * 0.45, r * 0.4, r * 0.55);
-    if (i % 2 === 0 && u < 0.6) {
-      const len = 60 + (i * 37) % 90;
-      const tip = top.clone().addScaledVector(up, len).addScaledVector(tan, -len * 0.5);
-      B.add(organTube([top, top.clone().addScaledVector(up, len * 0.6), tip], (k) => 13 * (1 - k) + 0.8, { radial: 5, segs: 8 }), bone);
-    }
-  }
-  // the ribcage: long hollow ribs curving down and forward around nothing
-  for (let i = 0; i < 11; i++) {
-    const u = 0.2 + i / 10 * 0.3; frame(u);
-    const reach = 210 - Math.abs(i - 4) * 14, drop = 330 - Math.abs(i - 5) * 18;
-    for (const sz of [-1, 1]) {
-      const pts = [];
-      for (let k = 0; k <= 9; k++) {
-        const a = k / 9;
-        pts.push(c.clone()
-          .addScaledVector(side, sz * Math.sin(a * Math.PI * 0.85) * reach)
-          .addScaledVector(up, Math.cos(a * Math.PI * 0.8) * 70 - a * drop)
-          .addScaledVector(tan, -a * a * 60 + Math.sin(i * 1.7 + sz) * 10 * a));
-      }
-      B.add(organTube(pts, (k) => 15 * (1 - k * 0.55) * Math.min(1, k * 10 + 0.4), { radial: 6, segs: 22, noise: 0.15 }), bone);
-    }
-  }
-  // shoulder blades over the hunch, and two arms hanging past the knees
-  for (const sz of [-1, 1]) {
-    B.add(displace(new THREE.IcosahedronGeometry(1, 2), 0.18, 2, sz * 5), matDark, -130, 300, sz * 95, 0.3 * sz, 0, -0.5, 120, 25, 90);
-    const sh = V3(-170, 280, sz * 150), el = V3(-250, -170, sz * 230), wr = V3(-290, -560, sz * 215);
-    B.add(organTube([sh, sh.clone().lerp(el, 0.5).add(V3(-10, 0, sz * 30)), el], (k) => 30 - k * 10, { radial: 8, segs: 18, noise: 0.15 }), mat);
-    B.add(organTube([el, el.clone().lerp(wr, 0.5).add(V3(15, 0, -sz * 10)), wr], (k) => 22 - k * 9, { radial: 8, segs: 18, noise: 0.15 }), mat);
-    B.add(displace(new THREE.IcosahedronGeometry(1, 2), 0.2, 2, sz * 9), bone, el.x, el.y, el.z, 0, 0, 0, 36, 40, 36);
-    for (let f = 0; f < 5; f++) { // fingers longer than buildings, curled
-      const fa = (f / 4 - 0.5) * 1.1;
-      const f0 = wr.clone(), f1 = wr.clone().add(V3(-Math.cos(fa) * 30, -110, sz * Math.sin(fa) * 60)), f2 = wr.clone().add(V3(-Math.cos(fa) * 10 + 30, -210, sz * Math.sin(fa) * 80));
-      B.add(organTube([f0, f1, f2], (k) => 10 * (1 - k * 0.8), { radial: 5, segs: 12 }), f === 4 ? matDark : mat);
-    }
-  }
-  B.flush(body, { cast: false, receive: false });
-
-  // the head hangs on a long neck in front of the body (toward -X)
-  body.add(new THREE.Mesh(organTube([V3(-200, -20, 0), V3(-330, 10, 10), V3(-420, -120, -10), V3(-440, -300, 0)], (u) => 75 - u * 35, { radial: 12, segs: 24, noise: 0.2, freq: 9 }), mat));
-  const face = new THREE.Group(); face.position.set(-450, -360, 0); body.add(face);
-  const headGeo = displace(new THREE.IcosahedronGeometry(1, 4), 0.12, 3, 7.7);
-  headGeo.scale(95, 130, 110);
-  face.add(new THREE.Mesh(headGeo, matDark));
-  const surfX = (y, z) => -95 * Math.sqrt(Math.max(0.08, 1 - (y / 130) ** 2 - (z / 110) ** 2));
-  const eyes = [];
-  const lidGeo = new THREE.TorusGeometry(1, 0.35, 6, 14);
-  for (let i = 0; i < 23; i++) {
-    const r = i === 0 ? 26 : 6 + ((i * 29) % 13);
-    const a = i * 2.4, rad = i === 0 ? 0 : 18 + i * 3.1;
-    const eg = new THREE.Group();
-    const y = Math.sin(a) * rad * 0.75 + 45, z = Math.cos(a) * rad * 0.95;
-    eg.position.set(surfX(y, z) + r * 0.3, y, z);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
-    eg.add(ball);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(r * 0.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
-    pupil.position.x = -r * 0.72; pupil.scale.set(0.3, 1.5, 0.5); eg.add(pupil);
-    eg.scale.y = 0.05;
-    face.add(eg);
-    const lid = new THREE.Mesh(lidGeo, matDark); lid.scale.setScalar(r * 1.05); lid.rotation.y = Math.PI / 2;
-    lid.position.copy(eg.position); face.add(lid);
-    eyes.push({ g: eg, ball, delay: i === 0 ? 1.5 : i * 0.2 + Math.random() * 0.6 });
-  }
-  // the maw: a vertical split under the eyes, lined with long teeth
-  const maw = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
-  maw.scale.set(16, 72, 30); maw.position.set(surfX(-60, 0) - 4, -60, 0); face.add(maw);
-  const TB = new THREE.ConeGeometry(1, 1, 5); TB.translate(0, 0.5, 0);
-  const tb = new Batch();
-  for (let i = 0; i < 26; i++) {
-    const s = i % 2 ? 1 : -1, y = -2 - (i >> 1) * 9.5;
-    const edge = 30 * Math.sqrt(Math.max(0, 1 - ((y + 60) / 72) ** 2));
-    tb.add(TB, bone, surfX(y, s * edge) - 6, y, s * edge, -s * Math.PI / 2 + (Math.random() - 0.5) * 0.4, 0, 0, 4, 22 + Math.random() * 18, 4);
-  }
-  tb.flush(face, { cast: false, receive: false });
-
-  // legs: long, thin, three-jointed stilts
-  const legGeos = [boneSeg(1, 0.06, 0.04, { knob: 1.5, noise: 0.12, seed: 1, bulge: 0.2 }), boneSeg(1, 0.04, 0.025, { knob: 1.5, noise: 0.12, seed: 2, bulge: 0.2 }), boneSeg(1, 0.025, 0.006, { knob: 1.5, noise: 0.12, seed: 3, bulge: 0.2 })];
-  const legs = [];
-  for (let i = 0; i < 8; i++) {
-    const segs = legGeos.map((g) => { const m = new THREE.Mesh(g, i % 2 ? mat : matDark); root.add(m); return m; });
-    legs.push({ a: i / 8 * Math.PI * 2 + 0.2, segs, phase: i * 0.785, reach: 620 + (i % 3) * 80 });
-  }
-  // tendrils: long hanging tubes, swaying
-  const tenGeos = [0, 1, 2, 3].map((k) => {
-    const pts = [];
-    for (let j = 0; j <= 6; j++) pts.push(V3(Math.sin(j * 1.3 + k) * 0.04, -j / 6, Math.cos(j * 0.9 + k * 2) * 0.04));
-    return organTube(pts, (u) => 0.022 * (1 - u * 0.85) * (1 + Math.sin(u * 40 + k) * 0.12), { radial: 6, segs: 18 });
-  });
-  const tendrils = [];
-  for (let i = 0; i < 22; i++) {
-    const len = 200 + (i * 71) % 360;
-    const m = new THREE.Mesh(tenGeos[i % 4], i % 3 ? mat : matDark);
-    m.scale.setScalar(len);
-    const a = i * 2.39, r = 120 + (i * 13) % 90;
-    m.position.set(-40 + Math.cos(a) * 140, -90 + (i % 3) * 30, Math.sin(a) * r);
-    body.add(m);
-    tendrils.push({ m, ph: i * 0.7 });
-  }
-  // photophores: faint pale lights strung along the underside
-  const N = 260, ppos = new Float32Array(N * 3);
-  for (let i = 0; i < N; i++) {
-    const a = Math.random() * Math.PI * 2, r = Math.random() * 150;
-    ppos.set([-40 + Math.cos(a) * r, 220 - Math.random() * 300, Math.sin(a) * r], i * 3);
-  }
-  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(ppos, 3));
-  const lights = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xbfe6ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.7 }));
-  body.add(lights);
-  // a crust of regolith and rock it carries on its back while it crawls up out
-  // of the far basin. From the base it reads as a mountain range that was not
-  // on any map. It sheds it when it stands up (day 5).
-  const crustMat = addRim(new THREE.MeshLambertMaterial({ color: 0x4a4744, map: bodyTex, fog: false }), 0x6a7488, 0.22, 3.0);
-  const crustGeo = displace(new THREE.IcosahedronGeometry(1, 4), 1, 1, 0, (x, y, z) => {
-    // several summits and saddles, sharp ridgelines, a flat underside
-    const ridge = 1 - Math.abs(fbm3(x * 1.6 + 4, y * 1.6, z * 1.6, 4)) * 2;
-    const peaks = Math.max(0, fbm3(x * 1.1 + 9, 0, z * 1.1, 3)) * 0.9 * Math.max(0, y);
-    return ridge * 0.2 + peaks + fbm3(x * 5, y * 5, z * 5, 2) * 0.06 - Math.max(0, -y) * 0.6;
-  });
-  crustGeo.scale(720, 300, 620);
-  const crust = new THREE.Mesh(crustGeo, crustMat); crust.position.y = -20; body.add(crust);
-
-  // the halo: a broken ring of bone shards turning slowly above it
-  const halo = new THREE.Group(); halo.position.set(-60, 520, 0); halo.rotation.set(0.35, 0, 0.25); body.add(halo);
-  {
-    const HB = new Batch();
-    const shard = displace(new THREE.OctahedronGeometry(1, 1), 0.2, 3, 2);
-    for (let i = 0; i < 46; i++) {
-      const a = i / 46 * Math.PI * 2;
-      if (Math.sin(a * 3 + 1) > 0.82) continue; // gaps
-      const r = 420 + Math.sin(i * 7.1) * 30;
-      HB.add(shard, bone, Math.cos(a) * r, Math.sin(i * 3.3) * 25, Math.sin(a) * r, Math.random(), -a, Math.random(), 14, 50 + (i * 37) % 70, 14);
-    }
-    HB.flush(halo, { cast: false, receive: false });
-  }
-
-  // the arm that swats the relief ship: a tapered tube rebuilt along a curve
-  const arm = new THREE.Group(); arm.visible = false; root.add(arm);
-  const AR = 10, AN = 90;
-  const armGeo = new THREE.TubeGeometry(new THREE.LineCurve3(V3(0, 0, 0), V3(0, 1, 0)), AN, 1, AR, false);
-  armGeo.attributes.position.setUsage(THREE.DynamicDrawUsage);
-  const armMesh = new THREE.Mesh(armGeo, mat); armMesh.frustumCulled = false; arm.add(armMesh);
-  const claw = new THREE.Group(); arm.add(claw);
-  {
-    const CB = new Batch();
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 4 - 0.5) * 1.6;
-      const pts = [V3(0, 0, 0), V3(Math.sin(a) * 40, 80, Math.cos(a) * 10), V3(Math.sin(a) * 70, 170, 40), V3(Math.sin(a) * 60, 230, 110)];
-      CB.add(organTube(pts, (u) => 11 * (1 - u * 0.9) * (1 + Math.exp(-((((u - 0.4) / 0.06)) ** 2)) * 0.4), { radial: 6, segs: 16 }), i === 4 ? matDark : mat);
-    }
-    CB.add(displace(new THREE.IcosahedronGeometry(1, 2), 0.2, 2, 5), mat, 0, 10, 0, 0, 0, 0, 40, 45, 34);
-    CB.flush(claw, { cast: false, receive: false });
-  }
-  const armCurve = new THREE.CatmullRomCurve3([V3(0, 0, 0), V3(0, 0, 0), V3(0, 0, 0), V3(0, 0, 0)]);
-
-  const tA = V3(0, 0, 0), tB = V3(0, 0, 0), tC = V3(0, 0, 0), tD = V3(0, 0, 0), tH = V3(0, 0, 0);
-  const placeSeg = (m, a, b) => {
-    tH.subVectors(b, a); const len = tH.length();
-    m.position.copy(a); m.quaternion.setFromUnitVectors(_Y, tH.normalize());
-    m.scale.setScalar(len);
-  };
-  const C = {
-    root, eyes, body, legs, tendrils, arm, BODY_Y, halo, crust, glow: 1, crouch: 0,
-    update(t) {
-      body.position.y = BODY_Y + Math.sin(t * 0.25) * 12;
-      body.rotation.z = Math.sin(t * 0.18) * 0.03;
-      halo.rotation.y = t * 0.03;
-      // slow pulse through the veins; `glow` keeps it dead and rock-like while it is still far off
-      mat.emissiveIntensity = (0.18 + Math.max(0, Math.sin(t * 0.9)) ** 8 * 0.5) * C.glow;
-      lights.material.opacity = (0.45 + Math.sin(t * 2.1) * 0.25) * C.glow;
-      lights.visible = C.glow > 0.05;
-      for (const L of legs) {
-        const step = Math.sin(t * 0.16 + L.phase);
-        const ca = Math.cos(L.a), sa = Math.sin(L.a);
-        tA.set(ca * 170, body.position.y - 30, sa * 150);
-        // `crouch` folds the stilts flat against the body: from far away it is
-        // just a broad, ridged hump, a mountain where none should be
-        const cr = C.crouch;
-        tB.set(ca * (330 + 160 * cr), body.position.y + 300 - 380 * cr + step * 30 * (1 - cr), sa * (310 + 160 * cr));
-        tC.set(ca * L.reach * (0.82 + 0.1 * cr), body.position.y * (0.62 - 0.3 * cr) + step * 20, sa * L.reach * (0.82 + 0.1 * cr));
-        tD.set(ca * L.reach + Math.max(0, step) * 70 * Math.cos(L.a + 1.2), Math.max(0, step) * 60, sa * L.reach);
-        placeSeg(L.segs[0], tA, tB);
-        placeSeg(L.segs[1], tB, tC);
-        placeSeg(L.segs[2], tC, tD);
-      }
-      for (const T of tendrils) {
-        T.m.rotation.x = Math.sin(t * 0.3 + T.ph) * 0.14;
-        T.m.rotation.z = Math.cos(t * 0.23 + T.ph) * 0.14;
-      }
-    },
-    setEyes(open, t = 0) {
-      for (const e of eyes) {
-        const k = Math.min(1, Math.max(0, (open * 6 - e.delay) / 1.2));
-        e.g.scale.y = 0.05 + k * 0.95;
-        const pulse = 0.85 + Math.sin(t * 3 + e.delay * 4) * 0.15;
-        e.ball.material.color.setRGB((0.2 + k * 0.85) * pulse, (0.18 + k * 0.75) * pulse, (0.1 + k * 0.4) * pulse);
-      }
-    },
-    // rebuild the arm along start -> mid -> tip (world space), with progress 0..1
-    setArm(start, mid1, mid2, tip, progress, t) {
-      arm.visible = progress > 0;
-      if (!arm.visible) return;
-      const inv = root.matrixWorld.clone().invert();
-      const pts = armCurve.points;
-      pts[0].copy(start).applyMatrix4(inv); pts[1].copy(mid1).applyMatrix4(inv);
-      pts[2].copy(mid2).applyMatrix4(inv); pts[3].copy(tip).applyMatrix4(inv);
-      const p = armGeo.attributes.position;
-      const fr = armCurve.computeFrenetFrames(AN, false);
-      for (let i = 0; i <= AN; i++) {
-        const u = i / AN;
-        armCurve.getPointAt(u * progress, tA);
-        tA.x += Math.sin(t * 2 + i * 0.15) * 8 * u;
-        tA.y += Math.cos(t * 1.7 + i * 0.12) * 8 * u;
-        const joint = Math.max(Math.exp(-((((u - 0.33) / 0.03)) ** 2)), Math.exp(-((((u - 0.66) / 0.03)) ** 2)));
-        const r = (60 - u * 42) * (1 + joint * 0.35);
-        const fi = Math.min(AN, Math.round(u * progress * AN));
-        const Nn = fr.normals[fi], Bn = fr.binormals[fi];
-        for (let j = 0; j <= AR; j++) {
-          const v = j / AR * Math.PI * 2;
-          const rr = r * (1 + noise3(i * 0.3, j * 0.7, 0) * 0.12);
-          const cx = -Math.cos(v), sx = Math.sin(v);
-          p.setXYZ(i * (AR + 1) + j, tA.x + rr * (cx * Nn.x + sx * Bn.x), tA.y + rr * (cx * Nn.y + sx * Bn.y), tA.z + rr * (cx * Nn.z + sx * Bn.z));
-        }
-        if (i === AN) {
-          claw.position.copy(tA);
-          armCurve.getTangentAt(Math.min(0.999, progress), tB);
-          claw.quaternion.setFromUnitVectors(_Y, tB.normalize());
-        }
-      }
-      p.needsUpdate = true;
-      armGeo.computeVertexNormals();
-    },
-  };
-  C.setEyes(0);
-  C.update(0);
-  return C;
-}
-
-// --------------------------------------------------------- relief ship ----
-// ARTEMIS RELIEF: a tall crewed lander, gold-foil descent stage, four legs.
+// -------------------------------------------------------------- the ship ----
 export function makeShip() {
   const g = new THREE.Group();
   const hull = new THREE.MeshPhongMaterial({ color: 0xe2dfd8, specular: 0x555555, shininess: 30, fog: false });

@@ -23,6 +23,7 @@ uniform float uFace;     // 0..1 strength
 uniform float uFaceMode; // 0 = buried in the static, 1 = a cut-in frame
 uniform vec2 uFaceOff;
 uniform float uFog;      // 0..1 visor condensation
+uniform float uBlur;     // 0..1 lens out of focus (survey camera live view)
 uniform vec2 uRes;
 varying vec2 vUv;
 
@@ -77,6 +78,13 @@ void main() {
   float Ly = mix(Ls, Lm, 0.55) + (Lm - dot(sampleCol(uv - px * 3.0), LW)) * 0.22;
   col = vec3(Ly) + (wide - dot(wide, LW)) * 1.1;
 
+  // an unfocused lens: a soft disc of samples around every pixel
+  if (uBlur > 0.0) {
+    vec3 bb = col; float rr = uBlur * 0.014;
+    for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; bb += sampleCol(uv + vec2(cos(a), sin(a) * 1.33) * rr); }
+    for (int i = 0; i < 6; i++) { float a = float(i) * 1.047 + 0.5; bb += sampleCol(uv + vec2(cos(a), sin(a) * 1.33) * rr * 0.5); }
+    col = mix(col, bb / 15.0, clamp(uBlur * 4.0, 0.0, 1.0));
+  }
   // tape colour response: lifted blacks, desaturation, warm cast
   float l = dot(col, LW);
   col = mix(vec3(l), col, 0.72);
@@ -148,7 +156,7 @@ export class VHS {
       tDiffuse: { value: this.rt.texture },
       uTime: { value: 0 }, uGlitch: { value: 0 }, uNoise: { value: 0 }, uFlash: { value: 0 },
       uRewind: { value: 0 }, uDark: { value: 0 }, uRed: { value: 0 }, uIR: { value: 0 },
-      tFace: { value: null }, uFace: { value: 0 }, uFaceMode: { value: 0 }, uFaceOff: { value: new THREE.Vector2() }, uFog: { value: 0 },
+      tFace: { value: null }, uFace: { value: 0 }, uFaceMode: { value: 0 }, uFaceOff: { value: new THREE.Vector2() }, uFog: { value: 0 }, uBlur: { value: 0 },
       uRes: { value: new THREE.Vector2(320, 240) },
     };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms, depthTest: false, depthWrite: false });

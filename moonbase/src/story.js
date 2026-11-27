@@ -159,10 +159,11 @@ export const ENDING_LINES = [
 
 export const CINE_RADIO = [
   { t: 1.0, text: 'ARTEMIS: Beacon acquired, Selene-1. Beginning descent. Hang tight.' },
-  { t: 6.5, text: 'ARTEMIS: Gear down. Thirty seconds and you\'re going home—' },
-  { t: 9.5, text: 'ARTEMIS: Wait. It\'s moving. It\'s REACHING FOR US—' },
-  { t: 12.0, text: 'ARTEMIS: PULL UP! PULL UP—' },
-];
+  { t: 4.6, text: 'ARTEMIS: Gear down. Thirty seconds and you\'re going home—' },
+  { t: 7.4, text: 'ARTEMIS: Its head... it turned. It\'s WATCHING us.' },
+  { t: 8.9, text: 'ARTEMIS: ABORT. Full burn. Get us OUT of here—' },
+  { t: 10.8, text: 'ARTEMIS: It\'s REACHING— PULL UP! PULL UP—' },
+]
 
 export function garble(text, amount) {
   if (!amount) return text;

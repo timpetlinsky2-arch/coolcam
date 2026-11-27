@@ -54,7 +54,9 @@ synthesized live with Web Audio.
 - **Escalating evidence:** tracks in the regolith (day 2), hand prints in the window frost (day 3), claw-gouged camera lenses (day 4), photos of you asleep pinned above your bunk (day 5), a door that wasn't there (day 6), and a sample jar opened from the inside.
 - **Escalating sightings:** a photo, a camera feed, the horizon, standing under a floodlight, then inside the hab.
 - **It learns your habits:** whatever you do first each morning (cameras, crops, or going outside) becomes the trap on day 5.
-- **The colossus:** on day 3 it is a low ridge on the eastern horizon, a mountain that isn't on any map. Each day more of it rises out of the far basin until it stands up, sheds the rock on its back and unfolds its legs (day 5): a starved, hunched giant with a hollow ribcage and a head that hangs almost to the ground. The ground shakes harder every day.
+- **The colossus:** on day 3 it is a low ridge on the eastern horizon, a mountain that isn't on any map. Each day more of it rises out of the far basin until it stands up, sheds the rock on its back and unfolds its legs (day 5): a starved giant on six long arms that end in human hands, with a smooth, pale human face that grins and opens its eyes. The ground shakes harder every day.
+- **Instruments:** the survey camera is a real viewfinder: aim, zoom, wait for the autofocus, then hold still through a 30-second exposure while the viewfinder is blind and things move around you in the dark. Afterwards you review the frame on the camera's screen and zoom in on it; look closely enough and the photograph is different. The microscope has a stage you drag, three objectives and a focus knob; centre the slide at 400× and get it sharp to log the sample. On day 4 the cells have arranged themselves into an eye, and it follows you around the slide.
+- **Standing:** they don't only crawl. Still and watched, the crawlers get up on their hind legs and stare back. From day 4 a tall one walks upright behind you, only while you aren't looking at it.
 - **Chases:** the long walk out to the far sample site on day 4, and the generator on day 6. Finish the job, and something screams behind you: run back to the airlock. It lunges every few seconds. If it catches you, the tape rewinds one minute, not a whole day.
 - **Set pieces:** the airlock that weighs two occupants (day 3); a radio mimic using the relief crew's callsign, spoken with text-to-speech (night 4, and opening the door has consequences); hiding in a locker (looking out through the door's louvres) or behind the bunk curtain, holding your breath whenever it stops to listen, while it creeps up and tests the door (night 5); a night-vision-only corridor (day 6); repairs that reset if you let go or look away (day 6 generator, day 7 beacon, long-exposure photos).
 - **Systems:** death rewinds to that morning; the flashlight battery drains faster near them; visor fog and cracks; sound sometimes comes from the wrong side; faces cut into the static; on day 7 the tape counter runs out and the recording jumps.
@@ -64,7 +66,9 @@ synthesized live with Web Audio.
 - `index.html`: HUD/OSD overlay, touch controls, screens, styles
 - `src/main.js`: game loop, controls, day/task logic, events, creature AI, camera feeds, photos, ending cinematic
 - `src/world.js`: procedural terrain, sky, Earth, habitat interior, exterior equipment
-- `src/creatures.js`: crawlers, watchers, the colossus, the relief lander, the astronaut avatar
+- `src/creatures.js`: crawlers, watchers, the relief lander, the astronaut avatar
+- `src/colossus.js`: the thing in the east, its reach and its face
+- `src/devices.js`: the survey camera (viewfinder, exposure, review) and the microscope
 - `src/kit.js`: modelling helpers (organic tube sweeps, noise displacement, procedural textures, static mesh batching)
 - `src/vhs.js`: low-resolution render target + VHS tape shader (including the infrared camera mode); photo capture
 - `src/audio.js`: procedural soundscape: modal-synthesis impacts and footsteps, formant-synthesised screams, whispers and breathing, coloured-noise beds and convolution reverb

@@ -4,6 +4,7 @@ import { VHS, PhotoCapture } from './vhs.js';
 import { AudioEngine } from './audio.js';
 import { buildWorld, terrainHeight, setLayer } from './world.js';
 import { displace } from './kit.js';
+import { createDevices } from './devices.js';
 import { makeCrawler, animateCrawler, makeColossus, makeShip, makeAstronaut, SHADOW_SKIN, GHOST_SKIN } from './creatures.js';
 import { DAYS, TASK_LABELS, INTRO_TEXT, ENDING_LINES, CINE_RADIO, RELIEF_DAYS, garble, MIMIC_FIRST, MIMIC_LINES, MIMIC_SEEN, MIMIC_THANKS, NIGHT_OBJ } from './story.js';
 
@@ -36,7 +37,6 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 const vhs = new VHS(renderer);
-const photo = new PhotoCapture(renderer, 480, 360);
 const audio = new AudioEngine();
 const W = buildWorld(scene);
 
@@ -242,6 +242,22 @@ const G = {
 };
 const P = { pos: V(-4.5, 0, -1), yaw: -Math.PI / 2, pitch: 0, inside: true, bob: 0, stepAcc: 0, speed: 0, zone: 'hab', lock: false, camY: null, lookBase: null };
 
+// --------------------------------------------- the camera and the microscope ----
+const GHOST_SHOTS = { 2: ['A', () => [G_CRATER]], 4: ['B', () => G_LINE], 5: ['B', () => G_FIELD] };
+const DEV = createDevices({
+  G, audio, renderer, scene, W, vhs, $, isTouch, keys: null, colossus, avatar, DAYS,
+  ghostsFor: (d, id) => (GHOST_SHOTS[d] && GHOST_SHOTS[d][0] === id ? GHOST_SHOTS[d][1]() : []),
+  animateCrawler, dateStr: (d) => dateStr(d), heard: (p) => heard(p), time: () => time,
+  useUp: () => useUp(), setHudVisible: (v) => setHudVisible(v),
+  pointerLocked: () => pointerLocked, lockPointer: () => renderer.domElement.requestPointerLock?.(), unlockPointer: () => document.exitPointerLock?.(),
+  onPhoto: (id, revealed) => {
+    completeTask('photo');
+    say(DAYS[G.day].photo.replace('\n', ' '), 6);
+    if (G.day >= 2) { audio.cue(['tapestop', 'cry', 'scrape', 'tapestop', 'swell', 'cry'][G.day - 2]); G.glitch = 0.5; }
+    if (!revealed && GHOST_SHOTS[G.day]) setTimeout(() => say('I didn\'t look closely. I don\'t want to look closely.', 4), 6500);
+  },
+});
+
 function hasTask(id) { return DAYS[G.day].tasks.includes(id); }
 function hasOpen(id) { return hasTask(id) && !G.done.has(id); }
 function allDone() { return DAYS[G.day].tasks.every((t) => G.done.has(t)); }
@@ -249,6 +265,7 @@ function allDone() { return DAYS[G.day].tasks.every((t) => G.done.has(t)); }
 // --------------------------------------------------------------- input ----
 const input = { mx: 0, mz: 0, useHeld: false, usePressed: false, run: false };
 const keys = {};
+DEV.bindKeys(keys);
 let pointerLocked = false;
 
 function useDown() { if (!input.useHeld) input.usePressed = true; input.useHeld = true; }
@@ -257,6 +274,7 @@ function useUp() { input.useHeld = false; }
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys[e.code] = true;
+  if (G.mode === 'photo' || G.mode === 'micro') { DEV.key(e.code); return; }
   if (G.mode === 'overlay' && (e.code === 'KeyE' || e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter')) { closeOverlay(); return; }
   if (G.mode === 'cams') {
     if (e.code === 'KeyE' || e.code === 'Escape') exitCams();
@@ -275,15 +293,16 @@ addEventListener('keyup', (e) => {
 });
 
 renderer.domElement.addEventListener('click', () => {
-  if (!isTouch && G.mode === 'play' && !pointerLocked) renderer.domElement.requestPointerLock?.();
+  if (!isTouch && (G.mode === 'play' || (G.mode === 'photo' && DEV.viewing())) && !pointerLocked) renderer.domElement.requestPointerLock?.();
 });
 document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === renderer.domElement; });
 addEventListener('mousemove', (e) => {
+  if (pointerLocked && G.mode === 'photo') { DEV.aim(e.movementX, e.movementY); return; }
   if (!pointerLocked || G.mode !== 'play') return;
   P.yaw -= e.movementX * 0.0022;
   P.pitch = clamp(P.pitch - e.movementY * 0.0022, -1.45, 1.45);
 });
-addEventListener('mousedown', (e) => { if (pointerLocked && e.button === 0 && G.mode === 'play') useDown(); });
+addEventListener('mousedown', (e) => { if (pointerLocked && e.button === 0 && G.mode === 'play') useDown(); if (pointerLocked && e.button === 0 && G.mode === 'photo') DEV.shutter(); });
 addEventListener('mouseup', (e) => { if (e.button === 0) useUp(); });
 
 // touch: left half = floating joystick, right half = look
@@ -483,59 +502,6 @@ function closeOverlay() {
 }
 
 // ----------------------------------------------------- microscope art ----
-function drawMicro(day) {
-  const c = document.createElement('canvas'); c.width = c.height = 300;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 300, 300);
-  ctx.save(); ctx.beginPath(); ctx.arc(150, 150, 140, 0, 7); ctx.clip();
-  const bg = { 1: '#bdb5a0', 2: '#9ec4cf', 3: '#d49a66', 4: '#cf8f8a' }[day] || '#999';
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, 300, 300);
-  const R = Math.random;
-  if (day === 1) {
-    for (let i = 0; i < 90; i++) {
-      ctx.fillStyle = `rgba(${60 + R() * 60},${60 + R() * 55},${55 + R() * 50},.8)`;
-      ctx.beginPath(); const x = R() * 300, y = R() * 300, r = 4 + R() * 16;
-      for (let k = 0; k < 6; k++) { const a = k / 6 * 6.28; ctx.lineTo(x + Math.cos(a) * r * (0.6 + R() * 0.6), y + Math.sin(a) * r * (0.6 + R() * 0.6)); }
-      ctx.fill();
-    }
-    for (let i = 0; i < 18; i++) {
-      const x = R() * 300, y = R() * 300, r = 3 + R() * 7;
-      ctx.fillStyle = 'rgba(40,60,50,.7)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.3, 0, 7); ctx.fill();
-    }
-  } else if (day === 2 || day === 3) {
-    const s = 16;
-    for (let row = -1; row < 22; row++) for (let col = -1; col < 14; col++) {
-      let x = col * s * 1.5 + 10, y = row * s * 0.866 * 2 + (col % 2) * s * 0.866;
-      if (day === 3) { x += Math.sin(y * 0.05) * 10; y += Math.cos(x * 0.04) * 8; }
-      ctx.beginPath();
-      for (let k = 0; k < 6; k++) { const a = k / 6 * 6.28; ctx.lineTo(x + Math.cos(a) * s * 0.92, y + Math.sin(a) * s * 0.92); }
-      ctx.closePath();
-      ctx.strokeStyle = day === 2 ? 'rgba(20,60,90,.9)' : 'rgba(120,20,10,.9)'; ctx.lineWidth = 2; ctx.stroke();
-      if (day === 3 && R() < 0.25) { ctx.fillStyle = 'rgba(160,40,20,.55)'; ctx.fill(); }
-      if (day === 2 && R() < 0.1) { ctx.fillStyle = 'rgba(200,255,255,.5)'; ctx.fill(); }
-    }
-  } else {
-    for (let i = 0; i < 260; i++) {
-      const a = i * 0.35, r = 10 + i * 0.55;
-      const x = 150 + Math.cos(a) * r, y = 150 + Math.sin(a) * r, cr = 5 + (i % 5);
-      ctx.fillStyle = 'rgba(230,170,160,.7)'; ctx.strokeStyle = 'rgba(110,30,30,.8)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y, cr, 0, 7); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = 'rgba(70,10,20,.9)'; ctx.beginPath(); ctx.arc(x + 1, y, cr * 0.35, 0, 7); ctx.fill();
-    }
-    ctx.fillStyle = '#efe6d0'; ctx.beginPath(); ctx.ellipse(150, 150, 58, 32, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#7a1a10'; ctx.beginPath(); ctx.arc(150, 150, 26, 0, 7); ctx.fill();
-    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(150, 150, 6, 22, 0, 0, 7); ctx.fill();
-    ctx.strokeStyle = 'rgba(120,20,20,.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(150, 150, 58, 32, 0, 0, 7); ctx.stroke();
-  }
-  ctx.restore();
-  const vg = ctx.createRadialGradient(150, 150, 90, 150, 150, 145);
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.85)');
-  ctx.fillStyle = vg; ctx.beginPath(); ctx.arc(150, 150, 141, 0, 7); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '18px VT323, monospace';
-  ctx.fillText('x400', 248, 290);
-  return c;
-}
 
 // ------------------------------------------------------ interactables ----
 const INTS = [
@@ -569,10 +535,10 @@ const INTS = [
     use: () => { completeTask('patch_hull'); say(DAYS[5].hull.replace('\n', ' '), 6); } },
   { id: 'sample', inside: false, pos: V(0, 0, 0), r: 2.8, label: () => hasOpen('sample') && !G.carrying ? 'COLLECT SAMPLE' : null, hold: () => 2.2,
     use: collectSample },
-  { id: 'surveyA', inside: false, pos: V(W.survey.A.x, W.survey.A.y + 1.3, W.survey.A.z), r: 2.6, pressure: true,
-    label: () => hasOpen('photo') && DAYS[G.day].survey === 'A' ? (G.day >= 2 ? 'LONG EXPOSURE — HOLD STILL' : 'TAKE SURVEY PHOTO') : null, hold: () => (G.day >= 2 ? 3.5 : 0), use: () => takePhoto('A') },
-  { id: 'surveyB', inside: false, pos: V(W.survey.B.x, W.survey.B.y + 1.3, W.survey.B.z), r: 2.6, pressure: true,
-    label: () => hasOpen('photo') && DAYS[G.day].survey === 'B' ? 'LONG EXPOSURE — HOLD STILL' : null, hold: () => 4.5, use: () => takePhoto('B') },
+  { id: 'surveyA', inside: false, pos: V(W.survey.A.x, W.survey.A.y + 1.3, W.survey.A.z), r: 2.6,
+    label: () => hasOpen('photo') && DAYS[G.day].survey === 'A' ? 'USE SURVEY CAMERA' : null, use: () => DEV.startViewfinder('A') },
+  { id: 'surveyB', inside: false, pos: V(W.survey.B.x, W.survey.B.y + 1.3, W.survey.B.z), r: 2.6,
+    label: () => hasOpen('photo') && DAYS[G.day].survey === 'B' ? 'USE SURVEY CAMERA' : null, use: () => DEV.startViewfinder('B') },
   { id: 'solar', inside: false, pos: V(W.SOLAR.x + 1.2, 1.2, W.SOLAR.z), r: 3.0, label: () => hasOpen('repair_solar') ? 'REPAIR PANEL B' : null, hold: () => 3,
     use: () => { completeTask('repair_solar'); say(DAYS[2].solar.replace('\n', ' '), 6); applyDayState(); } },
   { id: 'dish', inside: false, pos: V(W.DISH.x, 1.3, W.DISH.z), r: 2.8, label: () => hasOpen('repair_dish') ? 'REALIGN COMMS DISH' : null, hold: () => 3,
@@ -660,11 +626,9 @@ function tendCrops() {
 function useMicroscope() {
   if (hasOpen('analyze')) {
     if (!G.carrying) { say(`I need to collect today's sample from Site ${DAYS[G.day].site} first.`, 3.5); return; }
-    G.carrying = false;
-    audio.beep(600, 0.15, 0.05, 'sine');
-    openOverlay({
-      title: `MICROSCOPE — SAMPLE ${DAYS[G.day].site}-${G.day}`, media: drawMicro(G.day), text: DAYS[G.day].micro,
-      onClose: () => {
+    DEV.startMicroscope(G.day, (logged) => {
+        if (!logged) { say('I haven\'t logged it yet. The slide is still on the stage.', 3.5); return; }
+        G.carrying = false;
         completeTask('analyze');
         if (G.day >= 3) { G.glitch = 0.35; audio.whisper(); }
         if (G.day === 3 && !G.oneShot.blackoutBeat) {
@@ -672,7 +636,6 @@ function useMicroscope() {
           if (G.beat) endBeat();
           startBeat({ cue: 'roof', dur: 22, where: 'in', silence: 2.4, onPeak: () => startScare('blackout') });
         }
-      },
     });
   } else if (hasOpen('inspect_container')) {
     audio.cue('braam'); G.glitch = 0.6;
@@ -692,35 +655,6 @@ function collectSample() {
   if (G.day === 4) startChase('site');
 }
 
-function takePhoto(id) {
-  const sv = W.survey[id];
-  const cam = sv.cam;
-  cam.aspect = 4 / 3; cam.updateProjectionMatrix();
-  if (id === 'B') {
-    if (G.day >= 5) {
-      const tgt = colossus.root.position.clone(); tgt.y += 520;
-      cam.lookAt(tgt);
-    } else cam.lookAt(sv.look);
-  }
-  const ghosts = { 2: [G_CRATER], 4: G_LINE, 5: G_FIELD }[G.day] || [];
-  ghosts.forEach((g) => (g.visible = true));
-  avatar.visible = false;
-  audio.noiseBurst({ freq: 3000, q: 1, dur: 0.05, vol: 0.12 });
-  setTimeout(() => audio.beep(2400, 0.04, 0.04), 60);
-  G.flashA = 0.7;
-  scene.updateMatrixWorld();
-  W.setIR(1.1); // long exposure: the dark gives up what it is hiding
-  const canvas = photo.capture(scene, cam, { stamp: `${dateStr(G.day)}  D${G.day}  LONG EXP`, grain: 22 + G.day * 4, night: true });
-  W.setIR(0);
-  ghosts.forEach((g) => (g.visible = false));
-  const pol = document.createElement('div'); pol.className = 'polaroid';
-  pol.appendChild(canvas);
-  const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = `SURVEY ${id} — DAY ${G.day}`; pol.appendChild(cap);
-  openOverlay({
-    title: `SURVEY PHOTO — POINT ${id}`, media: pol, text: DAYS[G.day].photo,
-    onClose: () => { completeTask('photo'); if (G.day >= 2) { audio.cue(['tapestop', 'cry', 'scrape', 'tapestop', 'swell', 'cry'][G.day - 2]); G.glitch = 0.5; } },
-  });
-}
 
 function airlock(toInside) {
   G.mode = 'transition';
@@ -860,7 +794,7 @@ function drawMonitors() {
 
 function beginDay(d) {
   G.day = d; G.done = new Set(); G.carrying = false; G.hold = {};
-  G.dayT = 0; G.clock = 7 * 3600 + 5 * 60; G.oneShot = {};
+  G.dayT = 0; G.clock = 7 * 3600 + 5 * 60; G.oneShot = {}; G.colRev = null;
   G.nextEvt = 30 + Math.random() * 20; G.nextBoom = 12;
   G.integrity = 3; G.camSeen = new Set(); G.camDead = new Set(); G.camSwitches = 0; G.outT = 0;
   if (G.scare) endScare();
@@ -1141,7 +1075,10 @@ function updateCreatures(dt, t) {
     c.obj.rotation.y = c.yaw;
     const huntOut = c.mode === 'hunt' && !P.inside && G.mode === 'play';
     const rage = huntOut && dist < 3 ? clamp((3 - dist) / 1.5, 0, 1) : 0;
-    animateCrawler(c.obj, c.t, moving && !rage, spd / 3, { look: c.mode !== 'run' && !moving ? camera.position : null, rage });
+    // they don't only crawl: still, and being looked at, they get up on their hind legs and stare back
+    if (!moving) c.stillT = (c.stillT || 0) + dt; else c.stillT = 0;
+    const stand = !moving && !rage && (c.mode === 'watch' || c.mode === 'glimpse' || (c.mode === 'hunt' && c.stillT > 0.6 && (P.inside || dist > 5))) ? 1 : 0;
+    animateCrawler(c.obj, c.t, moving && !rage, spd / 3, { look: c.mode !== 'run' && !moving ? camera.position : null, rage, stand });
     if (!P.inside && c.obj.visible) nearest = Math.min(nearest, dist);
     // you hear them before you see them: skittering, chattering, rattling breath
     if (c.obj.visible && !P.inside && dist < 26 && G.mode === 'play') {
@@ -1156,6 +1093,73 @@ function updateCreatures(dt, t) {
   // proximity interference — the tape degrades when they are close
   if (nearest < 14) G.glitch = Math.max(G.glitch, (14 - nearest) / 14 * 0.1);
   G.fear = clamp((22 - nearest) / 16, 0, 1);
+}
+
+// ------------------------------------------------------------- the stalker ----
+// A tall thing that walks upright, slowly, and only while you aren't looking.
+// Turn around and it has stopped, mid-stride, closer than it was.
+const stalker = { obj: makeCrawler(true), on: false, pos: V(), seen: 0, seenOnce: false, step: 0, cool: 30, t: 0 };
+stalker.obj.visible = false; scene.add(stalker.obj);
+function updateStalker(dt, t) {
+  const S = stalker, d = G.day;
+  const allowed = (d === 4 || d >= 6) && !P.inside && G.mode === 'play' && !G.chase && !G.scare && P.zone === 'out';
+  if (!allowed) { if (S.on && (P.inside || G.chase)) { S.on = false; S.obj.visible = false; } return; }
+  S.t += dt;
+  if (!S.on) {
+    S.cool -= dt;
+    if (S.cool > 0 || (G.outT || 0) < 18) return;
+    // somewhere behind you, out at the edge of the light
+    camera.getWorldDirection(_fwd); _fwd.y = 0; _fwd.normalize();
+    const a = (Math.random() - 0.5) * 1.2, r = d === 4 ? 46 : 38;
+    const dir = _fwd.clone().negate().applyAxisAngle(V(0, 1, 0), a);
+    S.pos.set(P.pos.x + dir.x * r, 0, P.pos.z + dir.z * r); S.pos.y = terrainHeight(S.pos.x, S.pos.z);
+    if (isSeen(S.pos, 999, 2)) { S.cool = 3; return; }
+    S.on = true; S.seen = 0; S.seenOnce = false; S.obj.visible = true; S.obj.userData.planted = false;
+    S.obj.position.copy(S.pos);
+    return;
+  }
+  const dx = P.pos.x - S.pos.x, dz = P.pos.z - S.pos.z, dist = Math.hypot(dx, dz);
+  const seen = isSeen(S.pos, 120, 2.2);
+  const lit = seen && G.flashlight && dist < 22;
+  S.obj.rotation.y = Math.atan2(dx, dz);
+  if (seen) {
+    S.seen += dt;
+    if (!S.seenOnce && S.seen > 0.25) {
+      S.seenOnce = true;
+      audio.cue('swell'); G.glitch = Math.max(G.glitch, 0.35);
+      say(dist > 25 ? 'Someone is standing out there. Standing UP.' : 'It was closer. It was closer than that.', 3.5, true);
+    }
+    animateCrawler(S.obj, t, false, 1, { look: camera.position });
+    // stared at in the light long enough, it is simply not there any more
+    if (lit && S.seen > 3.5) { S.on = false; S.obj.visible = false; S.cool = 40 + Math.random() * 25; G.glitch = Math.max(G.glitch, 0.6); audio.staticBurst(0.5, 0.18); }
+  } else {
+    S.seen = 0;
+    const v = d === 4 ? 1.9 : 2.6;
+    S.pos.x += dx / dist * v * dt; S.pos.z += dz / dist * v * dt;
+    S.pos.y = terrainHeight(S.pos.x, S.pos.z);
+    animateCrawler(S.obj, t, true, 1, { walk: v });
+    S.step -= dt;
+    if (S.step <= 0) { S.step = 0.6 / v * 1.6; audio.step(true); audio.clawStep(clamp(0.35 - dist / 120, 0.04, 0.3), heard(panOf(S.pos))); }
+  }
+  S.obj.position.copy(S.pos);
+  if (dist < 22) G.fear = Math.max(G.fear || 0, clamp(1 - dist / 22, 0, 1) * 0.8);
+  // it reaches you
+  if (dist < 2.4) {
+    S.on = false; S.cool = 45 + Math.random() * 30;
+    if (d === 4) { S.obj.visible = false; G.glitch = 1.1; audio.staticBurst(0.8, 0.25); audio.whisper(0); say('...it was right behind me. Breathing.', 4, true); }
+    else {
+      G.mode = 'transition';
+      camera.getWorldDirection(_fwd);
+      // it stoops, and its face is in yours
+      faceInto(S.obj, camera.position, _fwd, 0.75, t, 1);
+      jumpscare({ vol: 1, reach: 0.6 });
+      setTimeout(() => {
+        S.obj.visible = false; G.mode = 'play';
+        G.integrity--;
+        if (G.integrity <= 0) die(); else say(G.integrity === 1 ? 'SUIT INTEGRITY CRITICAL' : 'Suit breach. Don\'t turn your back on it.', 3.5, true);
+      }, 700);
+    }
+  }
 }
 
 // ------------------------------------------------------------ jumpscares ----
@@ -1659,8 +1663,9 @@ function updateFx(dt) {
   }
 }
 
-const cine = { look: V(), fov: 72, wreck: null, radioIdx: 0, stage: 0 };
-const SHIP_FROM = V(-260, 330, -300), SHIP_TO = V(-62, 70, -12);
+const cine = { look: V(), fov: 72, wreck: null, radioIdx: 0, stage: 0, ev: {} };
+// the lander comes down out of the north-east, in front of it
+const SHIP_FROM = V(260, 1150, -520), SHIP_LOW = V(-56, 150, -16), SHIP_ABORT = V(-150, 560, -330), SHIP_TO = V(-62, 70, -12);
 
 function startCinematic() {
   G.mode = 'cine'; G.cineT = 0;
@@ -1680,71 +1685,88 @@ function startCinematic() {
   ship.group.position.copy(SHIP_FROM);
   ship.group.rotation.set(0.25, 0, -0.2);
   ship.light.intensity = 0;
-  cine.radioIdx = 0; cine.stage = 0;
+  cine.radioIdx = 0; cine.stage = 0; cine.ev = {}; cine.caught = false; cine.wreck = null;
+  colossus.reach.k = 0; colossus.reach.grip = 0; colossus.open = 0;
   say('Beacon lit.', 2, true);
 }
 
-const _a = V(), _b = V(), _c = V(), _d = V();
+const _a = V(), _b = V(), _c = V(), _d = V(), _sv0 = V(), _palm = V();
 function updateCinematic(dt, t) {
   const ct = (G.cineT += dt);
-  const eye = camera.position;
+  const C = colossus, E = cine.ev;
+  const once = (k, at, fn) => { if (ct >= at && !E[k]) { E[k] = true; fn(); } };
   // radio lines
   while (cine.radioIdx < CINE_RADIO.length && ct >= CINE_RADIO[cine.radioIdx].t) {
     const r = CINE_RADIO[cine.radioIdx++];
     say(r.text, 3.2, true); audio.chirp(); audio.staticBurst(0.3, 0.08);
   }
   W.beaconLight.intensity = 400 * (0.6 + 0.4 * Math.sin(t * 8));
-  // ship approach
-  const exploded = ct >= 13.2;
-  if (!exploded) {
-    const k = ease(clamp(ct / 13.2, 0, 1));
-    ship.group.position.lerpVectors(SHIP_FROM, SHIP_TO, k);
-    ship.group.position.y += Math.sin(ct * 0.8) * 2;
-    ship.light.intensity = 3000 * clamp(ct / 3, 0, 1);
-    ship.glow.scale.setScalar(lerp(70, 26, ease(clamp(ct / 10, 0, 1))) + Math.sin(t * 30) * 3);
-    ship.nav.forEach((n, i) => (n.visible = Math.sin(t * 5 + i * 3) > 0));
-    if (ct > 9.5) {
-      ship.group.rotation.z = -0.2 + (ct - 9.5) * 0.25;
-      ship.group.position.x -= (ct - 9.5) * 6;
+  const sm = (a, b) => { const k = clamp((ct - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+  // ---- the lander: descends, sees it, aborts, climbs, is taken ----
+  const prev = _sv0.copy(ship.group.position);
+  if (!cine.caught) {
+    if (ct < 8.2) {
+      ship.group.position.lerpVectors(SHIP_FROM, SHIP_LOW, ease(clamp(ct / 8.2, 0, 1)));
+      ship.group.rotation.set(0.25 * (1 - ct / 8.2), 0, -0.2 * (1 - ct / 8.2));
+    } else {
+      // full burn: nose up, climbing away from it
+      const k = clamp((ct - 8.2) / 3.6, 0, 1);
+      ship.group.position.lerpVectors(SHIP_LOW, SHIP_ABORT, k * k);
+      ship.group.rotation.set(-0.5 * k, 0, 0.35 * k + Math.sin(ct * 9) * 0.04 * k);
     }
-  } else if (cine.stage === 0) {
-    cine.stage = 1;
-    const p = ship.group.position.clone();
+    ship.group.position.y += Math.sin(ct * 0.8) * 2;
+    ship.light.intensity = 3000 * clamp(ct / 3, 0, 1) * (ct > 8.2 ? 1.6 : 1);
+    ship.glow.scale.setScalar((ct > 8.2 ? 46 : lerp(70, 26, ease(clamp(ct / 8, 0, 1)))) + Math.sin(t * 30) * 4);
+    ship.nav.forEach((n, i) => (n.visible = Math.sin(t * 5 + i * 3) > 0));
+  }
+  // ---- its head follows the lander down; its eyes snap open ----
+  C.lookK = 1;
+  if (ct < 15.5) C.lookAt = _d.copy(cine.caught ? C.handWorld(_c) : ship.group.position);
+  else C.lookAt = camera.position;
+  C.lift = ct < 15.5 ? 1 : lerp(1, 0.55, sm(15.5, 20));
+  C.crouch = ct < 15.5 ? 0 : 0.3 * sm(15.5, 21); // it leans down, toward you
+  const eyes = ct < 7.2 ? 0.9 : ct < 7.45 ? 0.2 : 1;
+  C.setEyes(eyes, t);
+  C.smile = ct < 12.4 ? 0.45 : lerp(0.45, 1, sm(12.4, 14));
+  C.open = sm(20.5, 22.5) * 0.95;
+  once('snap', 7.2, () => { audio.cue('braam'); G.glitch = Math.max(G.glitch, 0.6); });
+  // ---- the hand comes up out of the dark ----
+  C.reach.target = cine.caught ? _a.copy(SHIP_ABORT).add(V(80, -60 - sm(12.6, 15) * 200, 40)) : _a.copy(ship.group.position).addScaledVector(_b.subVectors(ship.group.position, prev), clamp(0.5 / Math.max(dt, 1e-3), 0, 60));
+  C.reach.k = ct < 8.6 ? 0 : ct < 16 ? sm(8.6, 11.6) : 1 - sm(16, 21);
+  C.reach.grip = ct < 11.5 ? 0 : ct < 14.2 ? sm(11.5, 12.2) : 1 - sm(14.2, 15.4) * 0.75;
+  once('lift', 8.6, () => { audio.groan(0.6, 6); audio.rumble(6, 0.4); G.shake = Math.max(G.shake, 0.35); });
+  C.update(t, dt);
+  // caught: the ship rides in the closing hand
+  if (ct >= 11.6 && !cine.caught) { cine.caught = true; audio.slam(1, 0); audio.screech(0.25, 0); G.shake = 0.8; }
+  if (cine.caught && ct < 13.2) {
+    C.limbs[0].hand.localToWorld(_palm.set(0, -40, 115));
+    ship.group.position.lerp(_palm, Math.min(1, dt * 8));
+    ship.group.rotation.x += dt * 1.5; ship.group.rotation.z += dt * 0.8;
+    ship.light.intensity = 2500 + Math.random() * 3000; // light leaking out between the fingers
+  }
+  once('crush', 12.6, () => { audio.thud(40, 0.9); audio.groan(0.4, 3); G.shake = 1; navigator.vibrate?.(200); });
+  once('boom', 13.2, () => {
+    C.limbs[0].hand.localToWorld(_palm.set(0, -40, 115));
+    const p = _palm.clone();
     ship.group.position.set(0, -6000, 0); ship.light.intensity = 0;
-    spawnExplosion(p, 1.6);
+    spawnExplosion(p, 1.8);
     audio.explosion(1); audio.staticBurst(2.5, 0.2);
     G.flashA = 1; G.shake = 1.6; G.glitch = 1.6;
     say('[SIGNAL LOST]', 3, true);
-    // a burning chunk of hull falls away to the north-west
+  });
+  // it opens its hand and lets what's left fall
+  once('drop', 14.6, () => {
+    C.limbs[0].hand.localToWorld(_palm.set(0, -40, 115));
     const w = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3, 5, 8), hullBitMat);
-    w.position.copy(p); scene.add(w);
-    const wf = { obj: w, type: 'wreck', vel: V(-32, 10, -38), life: 0, max: 99 };
+    w.position.copy(_palm); scene.add(w);
+    const wf = { obj: w, type: 'wreck', vel: V(-6, -4, 8), life: 0, max: 99 };
     fx.push(wf); cine.wreck = wf;
-  }
-  // colossus arm
-  const cBody = _a.copy(colossus.body.position).applyMatrix4(colossus.root.matrixWorld);
-  const start = _b.copy(cBody).add(V(-200, -80, 30));
-  const tip = exploded ? _c.copy(SHIP_TO).add(V(-50, 40, -20)) : _c.copy(ship.group.position).add(V(18, 6, 0));
-  const mid1 = start.clone().add(V(0, 520, -60));
-  const mid2 = tip.clone().lerp(start, 0.35); mid2.y += 420;
-  let armP = 0;
-  if (ct > 8.6) armP = ease(clamp((ct - 8.6) / 4.6, 0, 1));
-  if (ct > 16) armP = 1 - ease(clamp((ct - 16) / 5, 0, 1));
-  colossus.setArm(start, mid1, mid2, tip, armP, t);
-  if (ct > 8.6 && ct < 9) { audio.groan(0.5, 6); audio.rumble(6, 0.3); }
-  // camera target
-  let target;
-  if (ct < 9.5) target = ship.group.position;
-  else if (ct < 13.2) target = _d.copy(ship.group.position).lerp(mid2, 0.35);
-  else if (ct < 18) target = cine.wreck && !cine.wreck.crashed ? cine.wreck.obj.position : _d.copy(SHIP_TO);
-  else target = _d.copy(cBody).add(V(-240, -60, 0));
-  const lk = ct < 18 ? 2.2 : 0.45;
-  cine.look.lerp(target, 1 - Math.exp(-lk * dt));
-  // eyes open
-  if (ct > 19) colossus.setEyes(clamp((ct - 19) / 5, 0, 1), t);
-  if (ct > 19 && cine.stage === 1) { cine.stage = 2; audio.groan(0.9, 9); audio.rumble(10, 0.4); G.shake = 0.5; }
-  // crawlers emerge around the player
-  if (ct > 22 && cine.stage === 2) {
+  });
+  // ---- then it turns to you ----
+  once('turn', 16, () => { audio.groan(0.9, 9); audio.rumble(10, 0.4); G.shake = 0.5; });
+  once('roar', 20.8, () => { audio.screech(0.9, 0); audio.groan(1, 6); G.glitch = 1.2; G.shake = 1.2; });
+  // crawlers come out of the dark around you
+  if (ct > 22 && cine.stage === 0) {
     cine.stage = 3;
     camera.getWorldDirection(_fwd); _fwd.y = 0; _fwd.normalize();
     crawlers.forEach((c, i) => {
@@ -1765,14 +1787,22 @@ function updateCinematic(dt, t) {
       animateCrawler(c.obj, c.t, ct > 23.5, 0.8);
     });
   }
-  // zoom
-  const fovT = ct < 9.5 ? 62 : ct < 13.2 ? 82 : ct < 19 ? 72 : lerp(72, 24, ease(clamp((ct - 19) / 9, 0, 1)));
+  // ---- the camera: the ship, its face turning, the fist, the fall, its face ----
+  let target, lk = 2.2;
+  if (ct < 7) target = ship.group.position;
+  else if (ct < 8.8) { target = C.headWorld(_d); lk = 3; }
+  else if (ct < 11.6) target = _d.copy(ship.group.position).lerp(C.handWorld(_c), 0.35);
+  else if (ct < 14.6) target = C.handWorld(_d);
+  else if (ct < 16.5) target = cine.wreck && !cine.wreck.crashed ? cine.wreck.obj.position : C.handWorld(_d);
+  else { target = C.headWorld(_d); lk = 0.9; }
+  cine.look.lerp(target, 1 - Math.exp(-lk * dt));
+  const fovT = ct < 7 ? 62 : ct < 8.8 ? 48 : ct < 16.5 ? 80 : lerp(70, 22, ease(clamp((ct - 16.5) / 8, 0, 1)));
   cine.fov = lerp(cine.fov, fovT, 1 - Math.exp(-1.5 * dt));
   camera.fov = cine.fov; camera.updateProjectionMatrix();
   camera.lookAt(cine.look);
   if (ct > 23) G.glitch = Math.max(G.glitch, (ct - 23) / 5);
   if (ct > 27.5) vhs.uniforms.uNoise.value = clamp((ct - 27.5) / 1.2, 0, 1);
-  if (ct > 22 && ct < 28) G.shake = Math.max(G.shake, 0.15 + (ct - 22) * 0.06);
+  if (ct > 16 && ct < 28) G.shake = Math.max(G.shake, 0.1 + (ct - 16) * 0.04);
   if (ct > 29 && cine.stage === 3) { cine.stage = 4; endingScreen(); }
 }
 
@@ -1968,17 +1998,40 @@ function updateWorld(dt, t) {
     const x = COL_DIR.x * dist, z = COL_DIR.z * dist;
     // it climbs up out of the far basin: on day 3 only its back clears the
     // horizon, a ridge where no ridge should be. Every day more of it rises.
-    const SINK = { 3: 900, 4: 700, 5: 260, 6: 80, 7: 0, 8: 0 };
-    const sink = Math.max(SINK[d + 1] ?? 0, (SINK[d] ?? 0) - G.dayT * 0.22);
+    const SINK = { 3: 690, 4: 490, 5: 400, 6: 80, 7: 0, 8: 0 };
+    let sink = Math.max(d === 5 ? 400 : SINK[d + 1] ?? 0, (SINK[d] ?? 0) - G.dayT * 0.22);
+    const C = colossus, R = G.colRev;
+    // what it's doing today
+    let crouch = d <= 5 ? 1 : 0, lift = d <= 5 ? 0 : 1, eyes = d === 7 ? 0.9 : d === 6 ? 0.55 : 0, smile = d === 7 ? 0.45 : d === 6 ? 0.15 : 0;
+    let crustOn = d <= 5, crustDrop = 0, haloK = d >= 6 ? 1 : 0;
+    // day 5: the mountain stands up
+    if (d === 5 && R) {
+      R.t += dt;
+      const e = (a, b) => { const k = clamp((R.t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+      crouch = 1 - e(0.5, 9); sink = lerp(400, 200, e(0, 9)); lift = e(3.5, 8.5);
+      crustDrop = e(0.2, 5); crustOn = crustDrop < 1;
+      eyes = e(8, 10) * 0.6; smile = e(10.5, 13) * 0.3; haloK = e(6, 10);
+      if (R.t > 0.2 && !R.a) { R.a = true; audio.rumble(10, 0.5); audio.groan(0.7, 10); }
+      if (R.t > 8 && !R.b) { R.b = true; audio.cue('braam'); G.glitch = Math.max(G.glitch, 1); G.shake = Math.max(G.shake, 0.5); }
+      if (R.t > 8.8 && !R.c) { R.c = true; say('...oh my god.', 4, true); }
+      if (R.t > 11 && !R.d) { R.d = true; audio.groan(0.5, 7); say('It\'s looking at me. It\'s looking right at me.', 4.5, true); }
+      if (R.t < 9) G.shake = Math.max(G.shake, 0.12 + 0.06 * Math.sin(R.t * 3));
+    }
     G.colSink = sink;
     colossus.root.position.set(x, terrainHeight(x, z) - 10 - sink, z);
-    colossus.halo.visible = d >= 5;
-    colossus.crust.visible = d <= 4;
-    colossus.glow = d <= 3 ? 0 : d === 4 ? 0.25 : 1;
-    colossus.crouch = d <= 4 ? 1 : d === 5 ? Math.max(0.15, 0.55 - G.dayT * 0.002) : 0;
-    colossus.root.rotation.y = Math.atan2(-COL_DIR.z, COL_DIR.x) * 0 + Math.sin(t * 0.05) * 0.05;
-    colossus.update(t);
-    if (G.mode !== 'cine') colossus.setEyes(d === 7 ? 0.16 : d === 6 ? 0.08 : 0, t);
+    C.crust.visible = crustOn;
+    C.crust.position.y = 160 - crustDrop * 700; C.crust.rotation.z = crustDrop * 0.25;
+    C.halo.visible = haloK > 0.01; C.halo.scale.setScalar(Math.max(0.01, haloK));
+    C.glow = d <= 3 ? 0 : d === 4 ? 0.25 : 1;
+    C.crouch = crouch; C.lift = lift; C.smile = smile;
+    // once it's standing, it watches you
+    if (G.mode !== 'cine') {
+      C.lookAt = lift > 0.5 ? (P.inside ? _b.set(0, 4, 0) : camera.position) : null;
+      C.lookK = clamp((lift - 0.5) * 2, 0, 1) * 0.9;
+    }
+    colossus.root.rotation.y = Math.sin(t * 0.05) * 0.04;
+    colossus.update(t, dt);
+    if (G.mode !== 'cine') colossus.setEyes(eyes, t);
     // footfalls every 40 seconds
     G.nextBoom -= dt;
     if (G.nextBoom <= 0 && G.mode === 'play') {
@@ -1988,20 +2041,16 @@ function updateWorld(dt, t) {
     }
     // first sightings: a mountain that wasn't there, then what it really is
     if (!G.oneShot.sighted && d === 3 && G.mode === 'play' && !P.inside) {
-      _a.copy(colossus.root.position); _a.y += 900;
+      _a.copy(colossus.root.position); _a.y += 780;
       if (isSeen(_a, 1e5, 0)) { G.oneShot.sighted = true; audio.cue('swell'); say('There\'s a mountain on the eastern horizon. There are no mountains there.', 5); }
     }
     if (!G.oneShot.sighted && d === 4 && G.mode === 'play' && !P.inside) {
-      _a.copy(colossus.root.position); _a.y += 960;
+      _a.copy(colossus.root.position); _a.y += 820;
       if (isSeen(_a, 1e5, 0)) { G.oneShot.sighted = true; audio.cue('swell'); say('The ridge in the east is taller than yesterday. Mountains don\'t grow.', 5); }
     }
-    if (!G.oneShot.sighted && d === 5 && G.mode === 'play') {
-      _a.copy(colossus.root.position); _a.y += 900;
-      if (isSeen(_a, 1e5, 0)) {
-        G.oneShot.sighted = true;
-        audio.cue('braam'); audio.groan(0.5, 8); G.glitch = 0.9; G.shake = 0.3;
-        say('...oh my god.', 4, true);
-      }
+    if (!G.oneShot.sighted && d === 5 && G.mode === 'play' && !P.inside) {
+      _a.copy(colossus.root.position); _a.y += 700;
+      if (isSeen(_a, 1e5, 0)) { G.oneShot.sighted = true; G.colRev = { t: 0 }; say('The mountain... is moving.', 3.5, true); }
     }
   }
   if (d >= 6) W.stars.rotation.y += dt * 0.0025 * (d - 5);
@@ -2102,11 +2151,11 @@ function frame() {
   avatar.visible = avatar.visible && P.zone !== 'corridor' && P.zone !== 'hide';
   avatar.position.set(P.pos.x, groundY(), P.pos.z);
   avatar.rotation.y = P.yaw;
-  const cam = G.mode === 'cams' ? W.secCams[G.camIdx].cam : camera;
+  const cam = G.mode === 'cams' ? W.secCams[G.camIdx].cam : G.mode === 'photo' && DEV.viewing() ? DEV.vfCam : camera;
   // security feeds are infrared: boost the scene and render them as night vision
   renderAirlockMonitor(t);
   const ir = G.mode === 'cams' || G.nv;
-  W.setIR(G.nv ? 0.9 : ir ? (G.camIdx === 2 ? 0.2 : 1) : 0);
+  W.setIR(G.nv ? 0.9 : ir ? (G.camIdx === 2 ? 0.2 : 1) : G.mode === 'photo' ? 0.3 : 0);
   vhs.uniforms.uIR.value = ir ? 1 : 0;
   vhs.render(scene, cam);
 }
@@ -3153,12 +3202,15 @@ function updateLater(dt, t) {
   updateHide3D(dt, time);
   updateCorridor(dt, t);
   updateChase(dt, t);
+  updateStalker(dt, t);
+  DEV.update(dt, t);
   updateTape(dt);
   G.floodOff = Math.max(0, (G.floodOff || 0) - dt);
   G.jumpT = Math.max(0, (G.jumpT || 0) - dt);
 }
 function resetLater() {
   hush();
+  stalker.on = false; stalker.obj.visible = false; stalker.cool = 30;
   endChase(true); G.chaseCk = null;
   if (G.hide) endHide();
   if (G.cycle) { G.cycle = null; lockGhost.visible = false; W.alarmLight.position.set(0, 2.7, 0); }
@@ -3171,7 +3223,7 @@ function resetLater() {
 }
 
 // debug hooks for automated testing
-window.__selene = { endHide, chasers, startChase, G_EYE, EYE, corrGhosts, colossus, startIntruder, closeOverlay, useDown, useUp, input, startNight, endNight, startHide, startCycle, enterCorridor, exitCorridor, tapeJump, photographSleep, die, faceFlash, insertFrame, answerMimic, openOuterDoor, habits, flash, dust, lunger, mimicGhost, startBeat, spawnGlimpse, exitCams, audio, startScare, lunger, scareFig, switchCam, crawlers, G_BEHIND, ALL_GHOSTS, renderer, G, P, beginDay, startCinematic, completeTask, enterCams, takePhoto, W, camera, showDayCard };
+window.__selene = { stalker, colossus, DEV, GHOST_SHOTS, endHide, chasers, startChase, G_EYE, EYE, corrGhosts, colossus, startIntruder, closeOverlay, useDown, useUp, input, startNight, endNight, startHide, startCycle, enterCorridor, exitCorridor, tapeJump, photographSleep, die, faceFlash, insertFrame, answerMimic, openOuterDoor, habits, flash, dust, lunger, mimicGhost, startBeat, spawnGlimpse, exitCams, audio, startScare, lunger, scareFig, switchCam, crawlers, G_BEHIND, ALL_GHOSTS, renderer, G, P, beginDay, startCinematic, completeTask, enterCams, W, camera, showDayCard };
 
 applyDayState();
 showTitle();
